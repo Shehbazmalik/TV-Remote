@@ -300,7 +300,7 @@ class BluetoothRemoteEngine(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 hidDevice?.unregisterApp()
-                btAdapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, hidDevice)
+                hidDevice?.let { btAdapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, it) }
             } catch (_: Exception) {
             }
         }
