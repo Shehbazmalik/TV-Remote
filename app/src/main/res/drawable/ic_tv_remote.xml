@@ -4,19 +4,110 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Dark full-bleed background for Adaptive Icon masking -->
     <path
         android:fillColor="#111318"
         android:pathData="M0,0h108v108h-108z" />
+
+    <!-- Subtle top IR sensor notch / glow behind remote top edge -->
     <path
-        android:fillColor="#4F8EF7"
-        android:pathData="M39,20 L69,20 A9,9 0 0,1 78,29 L78,79 A9,9 0 0,1 69,88 L39,88 A9,9 0 0,1 30,79 L30,29 A9,9 0 0,1 39,20 Z" />
+        android:fillColor="#555555"
+        android:pathData="M54,19m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+
+    <!-- Light blue remote body with rounded corners and top IR cutout -->
     <path
-        android:fillColor="#111318"
-        android:pathData="M54,44m-13,0a13,13 0,1 1,26 0a13,13 0,1 1,-26 0" />
+        android:fillColor="#A0E0FF"
+        android:strokeColor="#222222"
+        android:strokeWidth="0.6"
+        android:pathData="M39,19 L49,19 C50.5,22 57.5,22 59,19 L69,19 A8,8 0 0,1 77,27 L77,81 A8,8 0 0,1 69,89 L39,89 A8,8 0 0,1 31,81 L31,27 A8,8 0 0,1 39,19 Z" />
+
+    <!-- Top-Left: Green Mute button -->
+    <path
+        android:fillColor="#34A853"
+        android:pathData="M37,25 L43,25 A2,2 0 0,1 45,27 L45,28 A2,2 0 0,1 43,30 L37,30 A2,2 0 0,1 35,28 L35,27 A2,2 0 0,1 37,25 Z" />
+    <!-- Mute icon (speaker + slash) -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.8"
+        android:strokeLineCap="round"
+        android:pathData="M38.2,26.8h1l1.2,-1v3.4l-1.2,-1h-1z M38,29.2l4,-3.4" />
+
+    <!-- Top-Right: Red Power button -->
+    <path
+        android:fillColor="#EA2027"
+        android:pathData="M65,25 L71,25 A2,2 0 0,1 73,27 L73,28 A2,2 0 0,1 71,30 L65,30 A2,2 0 0,1 63,28 L63,27 A2,2 0 0,1 65,25 Z" />
+    <!-- Power icon -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.8"
+        android:strokeLineCap="round"
+        android:pathData="M68,26 L68,27.5 M66.6,26.6 A1.8,1.8 0 1,0 69.4,26.6" />
+
+    <!-- D-Pad Outer White Circle -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,44m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+        android:strokeColor="#222222"
+        android:strokeWidth="0.8"
+        android:pathData="M54,44m-15,0a15,15 0,1 1,30 0a15,15 0,1 1,-30 0" />
+
+    <!-- D-Pad Center OK Button -->
     <path
-        android:fillColor="#111318"
-        android:pathData="M43,66h7v7h-7zM58,66h7v7h-7z" />
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#444444"
+        android:strokeWidth="0.7"
+        android:pathData="M54,44m-3.8,0a3.8,3.8 0,1 1,7.6 0a3.8,3.8 0,1 1,-7.6 0" />
+
+    <!-- D-Pad Directional Arrows (Up, Down, Left, Right) -->
+    <path
+        android:strokeColor="#222222"
+        android:strokeWidth="1.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M52,36 L54,33 L56,36 M52,52 L54,55 L56,52 M46,42 L43,44 L46,46 M62,42 L65,44 L62,46" />
+
+    <!-- Middle-Left: Gray Back button -->
+    <path
+        android:fillColor="#BDBDBD"
+        android:pathData="M37,63 L43,63 A2,2 0 0,1 45,65 L45,66 A2,2 0 0,1 43,68 L37,68 A2,2 0 0,1 35,66 L35,65 A2,2 0 0,1 37,63 Z" />
+    <!-- Back arrow icon -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M41.5,66.5 L38.5,66.5 A1.5,1.5 0 0,1 38.5,64.5 L42,64.5 M40.8,65.5 L41.8,66.5 L40.8,67.5" />
+
+    <!-- Middle-Right: Gray Menu button -->
+    <path
+        android:fillColor="#BDBDBD"
+        android:pathData="M65,63 L71,63 A2,2 0 0,1 73,65 L73,66 A2,2 0 0,1 71,68 L65,68 A2,2 0 0,1 63,66 L63,65 A2,2 0 0,1 65,63 Z" />
+    <!-- Menu hamburger icon -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="0.9"
+        android:strokeLineCap="round"
+        android:pathData="M66,64.4h4 M66,65.6h4 M66,66.8h4" />
+
+    <!-- Bottom Pill 1: White/Light Gray Bar -->
+    <path
+        android:fillColor="#F5F5F5"
+        android:strokeColor="#222222"
+        android:strokeWidth="0.6"
+        android:pathData="M44,72 L64,72 A2,2 0 0,1 66,74 L66,74.5 A2,2 0 0,1 64,76.5 L44,76.5 A2,2 0 0,1 42,74.5 L42,74 A2,2 0 0,1 44,72 Z" />
+
+    <!-- Bottom Pill 2: Red Bar -->
+    <path
+        android:fillColor="#ED1C24"
+        android:strokeColor="#222222"
+        android:strokeWidth="0.6"
+        android:pathData="M44,78 L64,78 A2,2 0 0,1 66,80 L66,80.5 A2,2 0 0,1 64,82.5 L44,82.5 A2,2 0 0,1 42,80.5 L42,80 A2,2 0 0,1 44,78 Z" />
+
+    <!-- Bottom Pill 3: Blue Bar -->
+    <path
+        android:fillColor="#00A2E8"
+        android:strokeColor="#222222"
+        android:strokeWidth="0.6"
+        android:pathData="M44,84 L64,84 A2,2 0 0,1 66,86 L66,86.5 A2,2 0 0,1 64,88.5 L44,88.5 A2,2 0 0,1 42,86.5 L42,86 A2,2 0 0,1 44,84 Z" />
+
 </vector>
