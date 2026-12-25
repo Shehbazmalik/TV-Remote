@@ -47,9 +47,6 @@ class BluetoothRemoteEngine(
     val isHidSupported: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && btAdapter != null
 
-    val isBluetoothEnabled: Boolean
-        get() = btAdapter?.isEnabled == true
-
     fun hasPermissions(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
@@ -114,9 +111,9 @@ class BluetoothRemoteEngine(
     private fun registerHidApp(hid: BluetoothHidDevice, onReady: (() -> Unit)?) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val sdp = BluetoothHidDeviceAppSdpSettings(
-            "Candy TV Remote",
+            "Universal TV Remote",
             "Android TV Bluetooth Remote",
-            "CandyRemote",
+            "UniversalRemote",
             BluetoothHidDevice.SUBCLASS1_COMBO,
             HID_DESCRIPTOR
         )
@@ -189,13 +186,12 @@ class BluetoothRemoteEngine(
         val hid = hidDevice ?: return false
         val host = connectedHost ?: return false
 
-        // Map to either Keyboard HID (Report 1) or Consumer Control HID (Report 2)
         val keyboardCode = when (action) {
             RemoteAction.DPAD_UP -> 0x52
             RemoteAction.DPAD_DOWN -> 0x51
             RemoteAction.DPAD_LEFT -> 0x50
             RemoteAction.DPAD_RIGHT -> 0x4F
-            RemoteAction.DPAD_CENTER -> 0x28 // Enter
+            RemoteAction.DPAD_CENTER -> 0x28
             RemoteAction.NUM_0 -> 0x27
             RemoteAction.NUM_1 -> 0x1E
             RemoteAction.NUM_2 -> 0x1F
@@ -236,7 +232,7 @@ class BluetoothRemoteEngine(
         return true
     }
 
-    fun sendText(text: String) {
+    fun sendText(text: String, pressEnter: Boolean = true) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val hid = hidDevice ?: return
         val host = connectedHost ?: return
@@ -244,10 +240,26 @@ class BluetoothRemoteEngine(
             for (ch in text) {
                 val pair = charToHid(ch) ?: continue
                 sendKeyboardKeySync(hid, host, pair.first, pair.second)
-                delay(28)
+                delay(24)
             }
-            sendKeyboardKeySync(hid, host, 0, 0x28) // Enter
+            if (pressEnter) {
+                sendKeyboardKeySync(hid, host, 0, 0x28)
+            }
         }
+    }
+
+    fun sendBackspace() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val hid = hidDevice ?: return
+        val host = connectedHost ?: return
+        sendKeyboardKey(hid, host, 0, 0x2A)
+    }
+
+    fun sendEnter() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        val hid = hidDevice ?: return
+        val host = connectedHost ?: return
+        sendKeyboardKey(hid, host, 0, 0x28)
     }
 
     @SuppressLint("MissingPermission")
@@ -267,7 +279,7 @@ class BluetoothRemoteEngine(
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         hid.sendReport(host, 1, byteArrayOf(mod.toByte(), 0x00, key.toByte(), 0, 0, 0, 0, 0))
-        delay(35)
+        delay(30)
         hid.sendReport(host, 1, ByteArray(8))
     }
 
@@ -289,9 +301,26 @@ class BluetoothRemoteEngine(
         in '1'..'9' -> 0x00 to (0x1E + (c - '1'))
         '0' -> 0x00 to 0x27
         ' ' -> 0x00 to 0x2C
-        '.' -> 0x00 to 0x37
         '-' -> 0x00 to 0x2D
         '_' -> 0x02 to 0x2D
+        '=' -> 0x00 to 0x2E
+        '+' -> 0x02 to 0x2E
+        '/' -> 0x00 to 0x38
+        '?' -> 0x02 to 0x38
+        '.' -> 0x00 to 0x37
+        ',' -> 0x00 to 0x36
+        ':' -> 0x02 to 0x33
+        ';' -> 0x00 to 0x33
+        '@' -> 0x02 to 0x1F
+        '!' -> 0x02 to 0x1E
+        '#' -> 0x02 to 0x20
+        '$' -> 0x02 to 0x21
+        '%' -> 0x02 to 0x22
+        '&' -> 0x02 to 0x24
+        '*' -> 0x02 to 0x25
+        '(' -> 0x02 to 0x26
+        ')' -> 0x02 to 0x27
+        '\n' -> 0x00 to 0x28
         else -> null
     }
 
@@ -307,47 +336,44 @@ class BluetoothRemoteEngine(
     }
 
     companion object {
-        // Composite HID Descriptor: Report ID 1 (Keyboard) + Report ID 2 (Consumer Control)
         private val HID_DESCRIPTOR = byteArrayOf(
-            // Keyboard
-            0x05.toByte(), 0x01.toByte(), // Usage Page (Generic Desktop)
-            0x09.toByte(), 0x06.toByte(), // Usage (Keyboard)
-            0xA1.toByte(), 0x01.toByte(), // Collection (Application)
-            0x85.toByte(), 0x01.toByte(), //   Report ID (1)
-            0x05.toByte(), 0x07.toByte(), //   Usage Page (Key Codes)
-            0x19.toByte(), 0xE0.toByte(), //   Usage Minimum (224)
-            0x29.toByte(), 0xE7.toByte(), //   Usage Maximum (231)
-            0x15.toByte(), 0x00.toByte(), //   Logical Minimum (0)
-            0x25.toByte(), 0x01.toByte(), //   Logical Maximum (1)
-            0x75.toByte(), 0x01.toByte(), //   Report Size (1)
-            0x95.toByte(), 0x08.toByte(), //   Report Count (8)
-            0x81.toByte(), 0x02.toByte(), //   Input (Data, Variable, Absolute)
-            0x95.toByte(), 0x01.toByte(), //   Report Count (1)
-            0x75.toByte(), 0x08.toByte(), //   Report Size (8)
-            0x81.toByte(), 0x01.toByte(), //   Input (Constant)
-            0x95.toByte(), 0x06.toByte(), //   Report Count (6)
-            0x75.toByte(), 0x08.toByte(), //   Report Size (8)
-            0x15.toByte(), 0x00.toByte(), //   Logical Minimum (0)
-            0x25.toByte(), 0x65.toByte(), //   Logical Maximum (101)
-            0x05.toByte(), 0x07.toByte(), //   Usage Page (Key Codes)
-            0x19.toByte(), 0x00.toByte(), //   Usage Minimum (0)
-            0x29.toByte(), 0x65.toByte(), //   Usage Maximum (101)
-            0x81.toByte(), 0x00.toByte(), //   Input (Data, Array)
-            0xC0.toByte(),                // End Collection
+            0x05.toByte(), 0x01.toByte(),
+            0x09.toByte(), 0x06.toByte(),
+            0xA1.toByte(), 0x01.toByte(),
+            0x85.toByte(), 0x01.toByte(),
+            0x05.toByte(), 0x07.toByte(),
+            0x19.toByte(), 0xE0.toByte(),
+            0x29.toByte(), 0xE7.toByte(),
+            0x15.toByte(), 0x00.toByte(),
+            0x25.toByte(), 0x01.toByte(),
+            0x75.toByte(), 0x01.toByte(),
+            0x95.toByte(), 0x08.toByte(),
+            0x81.toByte(), 0x02.toByte(),
+            0x95.toByte(), 0x01.toByte(),
+            0x75.toByte(), 0x08.toByte(),
+            0x81.toByte(), 0x01.toByte(),
+            0x95.toByte(), 0x06.toByte(),
+            0x75.toByte(), 0x08.toByte(),
+            0x15.toByte(), 0x00.toByte(),
+            0x25.toByte(), 0x65.toByte(),
+            0x05.toByte(), 0x07.toByte(),
+            0x19.toByte(), 0x00.toByte(),
+            0x29.toByte(), 0x65.toByte(),
+            0x81.toByte(), 0x00.toByte(),
+            0xC0.toByte(),
 
-            // Consumer Control (Media, Volume, Power, Home, Back, Voice)
-            0x05.toByte(), 0x0C.toByte(), // Usage Page (Consumer)
-            0x09.toByte(), 0x01.toByte(), // Usage (Consumer Control)
-            0xA1.toByte(), 0x01.toByte(), // Collection (Application)
-            0x85.toByte(), 0x02.toByte(), //   Report ID (2)
-            0x15.toByte(), 0x00.toByte(), //   Logical Minimum (0)
-            0x26.toByte(), 0xFF.toByte(), 0x03.toByte(), // Logical Maximum (0x03FF)
-            0x19.toByte(), 0x00.toByte(), //   Usage Minimum (0)
-            0x2A.toByte(), 0xFF.toByte(), 0x03.toByte(), // Usage Maximum (0x03FF)
-            0x75.toByte(), 0x10.toByte(), //   Report Size (16)
-            0x95.toByte(), 0x01.toByte(), //   Report Count (1)
-            0x81.toByte(), 0x00.toByte(), //   Input (Data, Array)
-            0xC0.toByte()                 // End Collection
+            0x05.toByte(), 0x0C.toByte(),
+            0x09.toByte(), 0x01.toByte(),
+            0xA1.toByte(), 0x01.toByte(),
+            0x85.toByte(), 0x02.toByte(),
+            0x15.toByte(), 0x00.toByte(),
+            0x26.toByte(), 0xFF.toByte(), 0x03.toByte(),
+            0x19.toByte(), 0x00.toByte(),
+            0x2A.toByte(), 0xFF.toByte(), 0x03.toByte(),
+            0x75.toByte(), 0x10.toByte(),
+            0x95.toByte(), 0x01.toByte(),
+            0x81.toByte(), 0x00.toByte(),
+            0xC0.toByte()
         )
     }
 }
