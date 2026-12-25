@@ -17,6 +17,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,16 +25,22 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -63,7 +70,9 @@ import com.candyremote.tv.core.UnifiedRemoteController
 import com.candyremote.tv.model.AppThemeMode
 import com.candyremote.tv.model.ConnectionMode
 import com.candyremote.tv.model.ConnectionState
+import com.candyremote.tv.model.DiscoveredTv
 import com.candyremote.tv.model.IrBrandProfile
+import com.candyremote.tv.model.PairedBtDevice
 import com.candyremote.tv.model.RemoteLayoutTab
 import com.candyremote.tv.ui.ConnectionStatusPill
 import com.candyremote.tv.ui.FloatingFeedbackBanner
@@ -74,6 +83,8 @@ import com.candyremote.tv.ui.ModeSwitcherBar
 import com.candyremote.tv.ui.NavigationAndRockersSection
 import com.candyremote.tv.ui.NumpadAndAppsSection
 import com.candyremote.tv.ui.PairingPinDialog
+import com.candyremote.tv.ui.PhoneKeyboardInputSheetContent
+import com.candyremote.tv.ui.QuickAppsStrip
 import com.candyremote.tv.ui.TopUtilityRow
 import com.candyremote.tv.ui.theme.CandyRemoteTheme
 
@@ -110,6 +121,7 @@ fun RemoteMainScreen(controller: UnifiedRemoteController) {
     val bannerMessage by controller.bannerMessage.collectAsState()
 
     val wifiState by controller.wifiEngine.state.collectAsState()
+    val wifiScanning by controller.wifiEngine.isScanning.collectAsState()
     val wifiStatus by controller.wifiEngine.statusMessage.collectAsState()
     val discoveredTvs by controller.wifiEngine.discoveredTvs.collectAsState()
 
@@ -122,6 +134,7 @@ fun RemoteMainScreen(controller: UnifiedRemoteController) {
 
     var showConnectionSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showKeyboardSheet by remember { mutableStateOf(false) }
 
     val btPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -149,7 +162,6 @@ fun RemoteMainScreen(controller: UnifiedRemoteController) {
         controller.wifiEngine.startDiscovery()
     }
 
-    // Request Wi-Fi discovery permission cleanly when entering Wi-Fi mode
     LaunchedEffect(activeMode) {
         if (activeMode == ConnectionMode.BLUETOOTH && !controller.btEngine.hasPermissions()) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -184,21 +196,25 @@ fun RemoteMainScreen(controller: UnifiedRemoteController) {
         ConnectionMode.IR -> if (controller.hasIrBlaster) {
             "IR Ready • ${irProfile.displayName}"
         } else {
-            "No IR blaster detected on this device"
+            "No IR blaster detected on this phone"
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
+        val compact = maxHeight < 700.dp
+        val verticalGap = if (compact) 10.dp else 13.dp
+        val dpadSize = if (compact) 190.dp else 216.dp
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(verticalGap)
         ) {
             ModeSwitcherBar(
                 selectedMode = activeMode,
@@ -209,6 +225,7 @@ fun RemoteMainScreen(controller: UnifiedRemoteController) {
             ConnectionStatusPill(
                 mode = activeMode,
                 state = currentConnState,
+                isScanning = wifiScanning,
                 statusText = if (isVoiceListening && voicePartial.isNotBlank()) "Voice: $voicePartial" else currentStatusText,
                 onClick = { showConnectionSheet = true }
             )
@@ -226,7 +243,8 @@ fun RemoteMainScreen(controller: UnifiedRemoteController) {
                     } else {
                         micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
-                }
+                },
+                onOpenKeyboard = { showKeyboardSheet = true }
             )
 
             LayoutTabBar(
@@ -235,23 +253,31 @@ fun RemoteMainScreen(controller: UnifiedRemoteController) {
             )
 
             when (activeTab) {
-                RemoteLayoutTab.DPAD -> MinimalDpadSection(onAction = { controller.sendAction(it) })
-                RemoteLayoutTab.TOUCHPAD -> GestureTouchpadSection(onAction = { controller.sendAction(it) })
+                RemoteLayoutTab.DPAD -> MinimalDpadSection(
+                    dpadSize = dpadSize,
+                    onAction = { controller.sendAction(it) }
+                )
+                RemoteLayoutTab.TOUCHPAD -> GestureTouchpadSection(
+                    padHeight = dpadSize,
+                    onAction = { controller.sendAction(it) }
+                )
                 RemoteLayoutTab.NUMPAD -> NumpadAndAppsSection(onAction = { controller.sendAction(it) })
             }
+
+            QuickAppsStrip(onAction = { controller.sendAction(it) })
 
             NavigationAndRockersSection(
                 onAction = { controller.sendAction(it) },
                 onAssistant = { controller.triggerTvAssistantKey() }
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 16.dp)
+                .padding(bottom = 14.dp)
         ) {
             FloatingFeedbackBanner(message = bannerMessage)
         }
@@ -264,6 +290,22 @@ fun RemoteMainScreen(controller: UnifiedRemoteController) {
         )
     }
 
+    if (showKeyboardSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showKeyboardSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            PhoneKeyboardInputSheetContent(
+                isReady = controller.isTextInputReady(),
+                onSendFullText = { text -> controller.sendKeyboardText(text, pressEnter = true) },
+                onLiveDelta = { old, new -> controller.handleLiveKeyboardDelta(old, new) },
+                onBackspace = { controller.sendBackspace() },
+                onEnter = { controller.sendEnter() },
+                onClose = { showKeyboardSheet = false }
+            )
+        }
+    }
+
     if (showConnectionSheet) {
         ModalBottomSheet(
             onDismissRequest = { showConnectionSheet = false },
@@ -272,6 +314,8 @@ fun RemoteMainScreen(controller: UnifiedRemoteController) {
             ConnectionModalContent(
                 mode = activeMode,
                 controller = controller,
+                isScanning = wifiScanning,
+                wifiStatus = wifiStatus,
                 discoveredTvs = discoveredTvs,
                 pairedBtDevices = pairedBtDevices,
                 irProfile = irProfile,
@@ -312,14 +356,17 @@ fun RemoteMainScreen(controller: UnifiedRemoteController) {
 private fun ConnectionModalContent(
     mode: ConnectionMode,
     controller: UnifiedRemoteController,
-    discoveredTvs: List<com.candyremote.tv.model.DiscoveredTv>,
-    pairedBtDevices: List<com.candyremote.tv.model.PairedBtDevice>,
+    isScanning: Boolean,
+    wifiStatus: String,
+    discoveredTvs: List<DiscoveredTv>,
+    pairedBtDevices: List<PairedBtDevice>,
     irProfile: IrBrandProfile,
     onRequestBtPermissions: () -> Unit,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
     var manualIp by remember { mutableStateOf("") }
+    var brandSearch by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -333,22 +380,44 @@ private fun ConnectionModalContent(
             ConnectionMode.WIFI -> {
                 Text("Wi-Fi Android TVs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    "Make sure your Redmi phone and Candy TV are on the same Wi-Fi.",
+                    "Phone and TV must be on the same Wi-Fi network.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { controller.wifiEngine.startDiscovery() }) {
-                        Text("Scan Wi-Fi")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = { controller.wifiEngine.startDiscovery() },
+                        enabled = !isScanning
+                    ) {
+                        if (isScanning) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Scanning...")
+                        } else {
+                            Text("Scan Wi-Fi")
+                        }
                     }
                     OutlinedButton(onClick = { controller.wifiEngine.disconnect() }) {
                         Text("Disconnect")
                     }
                 }
 
-                if (discoveredTvs.isEmpty()) {
+                Text(
+                    text = wifiStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                if (discoveredTvs.isEmpty() && !isScanning) {
                     Text(
-                        "No TVs found yet. Tap Scan Wi-Fi or enter TV IP below.",
+                        "No TVs found automatically. Tap Scan Wi-Fi or enter your TV's IP address below (Settings → Network → Wi-Fi on TV).",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -375,7 +444,7 @@ private fun ConnectionModalContent(
                 }
 
                 HorizontalDivider()
-                Text("Connect by IP (optional)", style = MaterialTheme.typography.titleSmall)
+                Text("Connect by IP (Manual)", style = MaterialTheme.typography.titleSmall)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -404,7 +473,7 @@ private fun ConnectionModalContent(
                 Text("Bluetooth TV Remote", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 if (!controller.isBtSupported) {
                     Text(
-                        "Bluetooth HID remote requires Android 9.0 or newer. Please use Wi-Fi or IR mode on this device.",
+                        "Bluetooth HID remote requires Android 9.0 or newer. Please use Wi-Fi or IR mode.",
                         color = MaterialTheme.colorScheme.error
                     )
                 } else if (!controller.btEngine.hasPermissions()) {
@@ -414,7 +483,7 @@ private fun ConnectionModalContent(
                     }
                 } else {
                     Text(
-                        "1. Open Candy TV Settings → Remotes & Accessories → Add accessory.\n2. Tap 'Make Discoverable' below and select your phone on the TV, OR tap your already-paired TV:",
+                        "1. Open TV Settings → Remotes & Accessories → Add accessory.\n2. Tap 'Make Discoverable' and pair your phone on TV, OR select a paired TV below:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -463,33 +532,63 @@ private fun ConnectionModalContent(
             }
 
             ConnectionMode.IR -> {
-                Text("IR Brand Preset", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Select TV Maker (IR)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    "Point your Redmi phone's top IR blaster at your TV. Try Candy / Haier presets first:",
+                    "Point your phone's IR blaster at your TV and choose your TV maker:",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                IrBrandProfile.entries.forEach { profile ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                controller.setIrProfile(profile)
-                                onClose()
+
+                OutlinedTextField(
+                    value = brandSearch,
+                    onValueChange = { brandSearch = it },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    label = { Text("Search TV brand (Samsung, Vestel, TCL...)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                val filtered = IrBrandProfile.entries.filter {
+                    brandSearch.isBlank() ||
+                        it.displayName.contains(brandSearch, ignoreCase = true) ||
+                        it.regionHint.contains(brandSearch, ignoreCase = true)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    filtered.forEach { profile ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    controller.setIrProfile(profile)
+                                    onClose()
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = profile == irProfile,
+                                onClick = {
+                                    controller.setIrProfile(profile)
+                                    onClose()
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(profile.displayName, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    profile.regionHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = profile == irProfile,
-                            onClick = {
-                                controller.setIrProfile(profile)
-                                onClose()
-                            }
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(profile.displayName, style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
                 }
             }
