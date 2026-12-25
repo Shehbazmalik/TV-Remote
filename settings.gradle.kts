@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CandyTVRemote"
+rootProject.name = "UniversalTVRemote"
 include(":app")
