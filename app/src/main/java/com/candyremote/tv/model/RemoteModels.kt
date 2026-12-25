@@ -28,15 +28,31 @@ enum class AppThemeMode(val label: String) {
     DYNAMIC("Material You")
 }
 
-enum class IrBrandProfile(val displayName: String) {
-    CANDY_HAIER_A("Candy / Haier (NEC 1)"),
-    CANDY_HAIER_B("Candy / Haier (NEC 2)"),
-    CANDY_HAIER_C("Candy / Haier (NEC 3)"),
-    TCL_ANDROID("TCL / Android TV"),
-    XIAOMI("Xiaomi / Mi TV"),
-    SAMSUNG("Samsung"),
-    LG("LG"),
-    SONY("Sony")
+enum class IrBrandProfile(val displayName: String, val regionHint: String) {
+    HAIER_CANDY_A("Haier / Candy (Code 1)", "Global / Asia"),
+    HAIER_CANDY_B("Haier / Candy (Code 2)", "Global / Asia"),
+    HAIER_CANDY_C("Haier / Candy (Code 3)", "Global / Asia"),
+    SAMSUNG("Samsung", "Global / US / EU"),
+    LG("LG", "Global / US / EU"),
+    SONY("Sony", "Global / US / EU"),
+    TCL("TCL / Android TV", "Global / US / EU"),
+    HISENSE("Hisense", "Global / US / EU"),
+    XIAOMI("Xiaomi / Mi TV", "Global / EU / Asia"),
+    PHILIPS("Philips (RC5)", "Europe / Global"),
+    SHARP("Sharp", "US / Europe / Japan"),
+    ARCELIK("Arçelik / Beko / Grundig", "Europe / Turkey"),
+    VESTEL("Vestel (Telefunken / Finlux / Bush)", "Europe / UK"),
+    VESTEL_NEC("Vestel / Toshiba / JVC (EU)", "Europe"),
+    PANASONIC("Panasonic", "Europe / US / Japan"),
+    VIZIO("Vizio", "USA / North America"),
+    ROKU_TV("Roku TV (TCL / Onn / Hisense)", "USA / UK"),
+    TOSHIBA_INSIGNIA("Toshiba / Insignia / Element", "USA / North America"),
+    BOE("BOE Technology", "OEM / Commercial"),
+    EXPRESS_LUCK("Express Luck", "OEM / Europe / US"),
+    HKC("HKC", "OEM / Europe / Asia"),
+    KTC("KTC", "OEM / Global"),
+    SHENZHEN_MTC("Shenzhen MTC", "OEM / Global"),
+    SPPL("SPPL (Thomson / Kodak / Blaupunkt)", "Europe / India")
 }
 
 enum class RemoteAction {
