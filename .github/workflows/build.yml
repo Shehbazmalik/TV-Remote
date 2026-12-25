@@ -36,5 +36,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CandyTVRemote-APK
+          name: UniversalTVRemote-APK
           path: app/build/outputs/apk/debug/app-debug.apk
