@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 
 class UnifiedRemoteController(application: Application) : AndroidViewModel(application) {
 
-    private val prefs = application.getSharedPreferences("candy_remote_ui", Context.MODE_PRIVATE)
+    private val prefs = application.getSharedPreferences("universal_remote_ui", Context.MODE_PRIVATE)
 
     val irEngine = IrRemoteEngine(application)
     val wifiEngine = WifiRemoteEngine(application, viewModelScope)
@@ -56,7 +56,6 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
     val isBtSupported: Boolean get() = btEngine.isHidSupported
 
     init {
-        // Auto-reconnect to last paired Wi-Fi TV if available
         if (_activeMode.value == ConnectionMode.WIFI) {
             wifiEngine.getLastPairedTv()?.let { lastTv ->
                 wifiEngine.connectOrPair(lastTv)
@@ -74,13 +73,9 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
                         ?: wifiEngine.startDiscovery()
                 }
             }
-            ConnectionMode.BLUETOOTH -> {
-                btEngine.initializeProfile()
-            }
+            ConnectionMode.BLUETOOTH -> btEngine.initializeProfile()
             ConnectionMode.IR -> {
-                if (!hasIrBlaster) {
-                    showBanner("This phone has no IR blaster")
-                }
+                if (!hasIrBlaster) showBanner("This phone has no IR blaster")
             }
         }
     }
@@ -97,7 +92,7 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
     fun setIrProfile(profile: IrBrandProfile) {
         _irProfile.value = profile
         prefs.edit().putString("ir_profile", profile.name).apply()
-        showBanner("IR Profile: ${profile.displayName}")
+        showBanner("TV Preset: ${profile.displayName}")
     }
 
     fun toggleHaptics(enabled: Boolean) {
@@ -138,10 +133,58 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
         }
     }
 
+    fun isTextInputReady(): Boolean {
+        return when (_activeMode.value) {
+            ConnectionMode.WIFI -> wifiEngine.state.value == ConnectionState.CONNECTED
+            ConnectionMode.BLUETOOTH -> btEngine.state.value == ConnectionState.CONNECTED
+            ConnectionMode.IR -> false
+        }
+    }
+
+    fun sendKeyboardText(text: String, pressEnter: Boolean) {
+        if (text.isEmpty()) return
+        when (_activeMode.value) {
+            ConnectionMode.WIFI -> wifiEngine.sendText(text, pressEnter)
+            ConnectionMode.BLUETOOTH -> btEngine.sendText(text, pressEnter)
+            ConnectionMode.IR -> showBanner("Keyboard typing requires Wi-Fi or Bluetooth mode")
+        }
+    }
+
+    fun handleLiveKeyboardDelta(oldText: String, newText: String) {
+        if (newText == oldText) return
+        if (newText.length > oldText.length && newText.startsWith(oldText)) {
+            val added = newText.substring(oldText.length)
+            sendKeyboardText(added, pressEnter = false)
+        } else if (oldText.length > newText.length && oldText.startsWith(newText)) {
+            val deletedCount = oldText.length - newText.length
+            repeat(deletedCount) { sendBackspace() }
+        } else {
+            repeat(oldText.length) { sendBackspace() }
+            if (newText.isNotEmpty()) {
+                sendKeyboardText(newText, pressEnter = false)
+            }
+        }
+    }
+
+    fun sendBackspace() {
+        when (_activeMode.value) {
+            ConnectionMode.WIFI -> wifiEngine.sendBackspace()
+            ConnectionMode.BLUETOOTH -> btEngine.sendBackspace()
+            ConnectionMode.IR -> {}
+        }
+    }
+
+    fun sendEnter() {
+        when (_activeMode.value) {
+            ConnectionMode.WIFI -> wifiEngine.sendEnter()
+            ConnectionMode.BLUETOOTH -> btEngine.sendEnter()
+            ConnectionMode.IR -> {}
+        }
+    }
+
     fun startVoiceSearch() {
         performHaptic()
         if (_activeMode.value == ConnectionMode.IR) {
-            // IR cannot stream audio, so send TV's Assistant/Search IR code directly
             val sent = irEngine.sendAction(_irProfile.value, RemoteAction.ASSISTANT)
             showBanner(
                 if (sent) "Sent TV Voice/Search IR signal"
@@ -150,9 +193,7 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
             return
         }
 
-        if ((_activeMode.value == ConnectionMode.WIFI && wifiEngine.state.value != ConnectionState.CONNECTED) ||
-            (_activeMode.value == ConnectionMode.BLUETOOTH && btEngine.state.value != ConnectionState.CONNECTED)
-        ) {
+        if (!isTextInputReady()) {
             showBanner("Connect to your TV first to use Voice Search")
             return
         }
@@ -166,7 +207,7 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
                         btEngine.sendAction(RemoteAction.SEARCH)
                         viewModelScope.launch {
                             delay(450)
-                            btEngine.sendText(query)
+                            btEngine.sendText(query, pressEnter = true)
                         }
                     }
                     ConnectionMode.IR -> {}
@@ -184,7 +225,7 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
     fun connectManualWifiIp(ip: String) {
         val clean = ip.trim()
         if (clean.isEmpty()) return
-        wifiEngine.connectOrPair(DiscoveredTv(name = "Candy TV ($clean)", host = clean, port = 6466))
+        wifiEngine.connectOrPair(DiscoveredTv(name = "TV ($clean)", host = clean, port = 6466))
     }
 
     fun showBanner(message: String) {
@@ -230,7 +271,7 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
 
     private fun loadIrProfile(): IrBrandProfile {
         val saved = prefs.getString("ir_profile", null)
-        return IrBrandProfile.entries.firstOrNull { it.name == saved } ?: IrBrandProfile.CANDY_HAIER_A
+        return IrBrandProfile.entries.firstOrNull { it.name == saved } ?: IrBrandProfile.HAIER_CANDY_A
     }
 
     override fun onCleared() {
