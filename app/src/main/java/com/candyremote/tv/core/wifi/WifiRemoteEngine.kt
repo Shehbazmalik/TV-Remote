@@ -11,16 +11,23 @@ import com.candyremote.tv.model.RemoteAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.Inet4Address
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.Socket
 import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
@@ -37,9 +44,11 @@ class WifiRemoteEngine(
     private val prefs = context.getSharedPreferences("wifi_tv_prefs", Context.MODE_PRIVATE)
 
     private var multicastLock: WifiManager.MulticastLock? = null
-    private var discoveryListener: NsdManager.DiscoveryListener? = null
+    private val discoveryListeners = mutableListOf<NsdManager.DiscoveryListener>()
     private val resolveQueue = ConcurrentLinkedQueue<NsdServiceInfo>()
     private val isResolving = AtomicBoolean(false)
+    private val listMutex = Mutex()
+    private var scanJob: Job? = null
 
     private var pairingSocket: SSLSocket? = null
     private var pairingInput: InputStream? = null
@@ -51,12 +60,14 @@ class WifiRemoteEngine(
     private var remoteOutput: OutputStream? = null
     private var remoteReadJob: Job? = null
     private val writeMutex = Mutex()
-    private var activeTv: DiscoveredTv? = null
 
     private val _state = MutableStateFlow(ConnectionState.DISCONNECTED)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
-    private val _statusMessage = MutableStateFlow("Tap Scan to find your TV")
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow("Tap Connect to find your TV")
     val statusMessage: StateFlow<String> = _statusMessage.asStateFlow()
 
     private val _discoveredTvs = MutableStateFlow<List<DiscoveredTv>>(emptyList())
@@ -82,53 +93,85 @@ class WifiRemoteEngine(
 
     fun startDiscovery() {
         stopDiscovery()
-        val manager = nsdManager ?: run {
-            _statusMessage.value = "Network discovery unavailable"
-            return
-        }
-
         _discoveredTvs.value = emptyList()
+        _isScanning.value = true
         if (_state.value != ConnectionState.CONNECTED) {
             _state.value = ConnectionState.DISCOVERING
         }
-        _statusMessage.value = "Scanning Wi-Fi for Android TV..."
+        _statusMessage.value = "Scanning Wi-Fi for TVs..."
 
         try {
-            multicastLock = wifiManager?.createMulticastLock("candy_tv_nsd")?.apply {
+            multicastLock = wifiManager?.createMulticastLock("universal_tv_nsd")?.apply {
                 setReferenceCounted(true)
                 acquire()
             }
         } catch (_: Exception) {
         }
 
+        // 1. mDNS / NSD discovery for Android TV Remote v2 + Google Cast
+        startNsdForService("_androidtvremote2._tcp.")
+        startNsdForService("_googlecast._tcp.")
+
+        // 2. Fast parallel LAN subnet scan on port 6466 (works even when mDNS is blocked)
+        scanJob = scope.launch(Dispatchers.IO) {
+            val localIp = findLocalWifiIpv4()
+            if (localIp != null) {
+                val prefix = localIp.substringBeforeLast('.') + "."
+                val semaphore = Semaphore(48)
+                val jobs = (1..254).mapNotNull { hostNum ->
+                    val candidate = "$prefix$hostNum"
+                    if (candidate == localIp) null
+                    else async {
+                        semaphore.withPermit {
+                            if (isPortOpen(candidate, 6466, 380)) {
+                                addOrUpdateDiscoveredTv(
+                                    DiscoveredTv(
+                                        name = "Android TV ($candidate)",
+                                        host = candidate,
+                                        port = 6466
+                                    ),
+                                    preferNewName = false
+                                )
+                            }
+                        }
+                    }
+                }
+                jobs.awaitAll()
+            }
+
+            delay(600)
+            _isScanning.value = false
+            val count = _discoveredTvs.value.size
+            if (_state.value == ConnectionState.DISCOVERING) {
+                _state.value = ConnectionState.DISCONNECTED
+            }
+            _statusMessage.value = if (count > 0) {
+                "Found $count TV(s) on Wi-Fi"
+            } else if (localIp == null) {
+                "Connect phone to Wi-Fi first"
+            } else {
+                "No Android TV found on ${localIp.substringBeforeLast('.')}.x"
+            }
+        }
+    }
+
+    private fun startNsdForService(serviceType: String) {
+        val manager = nsdManager ?: return
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) {}
-
             override fun onServiceFound(service: NsdServiceInfo) {
                 resolveQueue.add(service)
                 processNextResolve()
             }
-
-            override fun onServiceLost(service: NsdServiceInfo) {
-                _discoveredTvs.value = _discoveredTvs.value.filterNot {
-                    it.name == service.serviceName
-                }
-            }
-
+            override fun onServiceLost(service: NsdServiceInfo) {}
             override fun onDiscoveryStopped(serviceType: String) {}
-
-            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                _statusMessage.value = "Wi-Fi scan failed ($errorCode)"
-            }
-
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
         }
-
-        discoveryListener = listener
+        discoveryListeners.add(listener)
         try {
-            manager.discoverServices("_androidtvremote2._tcp.", NsdManager.PROTOCOL_DNS_SD, listener)
-        } catch (e: Exception) {
-            _statusMessage.value = "Scan error: ${e.message}"
+            manager.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
+        } catch (_: Exception) {
         }
     }
 
@@ -150,18 +193,22 @@ class WifiRemoteEngine(
                 override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
                     @Suppress("DEPRECATION")
                     val host = serviceInfo.host?.hostAddress
-                    val port = if (serviceInfo.port > 0) serviceInfo.port else 6466
                     if (!host.isNullOrBlank()) {
-                        val tv = DiscoveredTv(
-                            name = serviceInfo.serviceName ?: "Android TV",
-                            host = host,
-                            port = port
-                        )
-                        val current = _discoveredTvs.value.toMutableList()
-                        if (current.none { it.host == tv.host }) {
-                            current.add(tv)
-                            _discoveredTvs.value = current
-                            _statusMessage.value = "Found ${current.size} TV(s)"
+                        val isCast = serviceInfo.serviceType?.contains("googlecast") == true
+                        val friendlyName = serviceInfo.attributes["fn"]
+                            ?.toString(Charsets.UTF_8)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: serviceInfo.serviceName
+                            ?: "Android TV"
+                        val port = if (!isCast && serviceInfo.port > 0) serviceInfo.port else 6466
+
+                        scope.launch(Dispatchers.IO) {
+                            if (!isCast || isPortOpen(host, 6466, 600)) {
+                                addOrUpdateDiscoveredTv(
+                                    DiscoveredTv(name = friendlyName, host = host, port = port),
+                                    preferNewName = true
+                                )
+                            }
                         }
                     }
                     isResolving.set(false)
@@ -174,14 +221,60 @@ class WifiRemoteEngine(
         }
     }
 
+    private suspend fun addOrUpdateDiscoveredTv(tv: DiscoveredTv, preferNewName: Boolean) {
+        listMutex.withLock {
+            val current = _discoveredTvs.value.toMutableList()
+            val idx = current.indexOfFirst { it.host == tv.host }
+            if (idx == -1) {
+                current.add(tv)
+                _discoveredTvs.value = current
+            } else if (preferNewName && !tv.name.startsWith("Android TV (")) {
+                current[idx] = tv
+                _discoveredTvs.value = current
+            }
+        }
+    }
+
+    private fun isPortOpen(host: String, port: Int, timeoutMs: Int): Boolean {
+        return try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(host, port), timeoutMs)
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun findLocalWifiIpv4(): String? {
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            val sorted = interfaces.sortedByDescending { it.name.startsWith("wlan") }
+            for (intf in sorted) {
+                if (!intf.isUp || intf.isLoopback) continue
+                for (addr in intf.inetAddresses.toList()) {
+                    if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
+                        return addr.hostAddress
+                    }
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun stopDiscovery() {
-        discoveryListener?.let {
+        scanJob?.cancel()
+        scanJob = null
+        _isScanning.value = false
+        discoveryListeners.forEach { listener ->
             try {
-                nsdManager?.stopServiceDiscovery(it)
+                nsdManager?.stopServiceDiscovery(listener)
             } catch (_: Exception) {
             }
         }
-        discoveryListener = null
+        discoveryListeners.clear()
         resolveQueue.clear()
         isResolving.set(false)
         try {
@@ -193,7 +286,6 @@ class WifiRemoteEngine(
 
     fun connectOrPair(tv: DiscoveredTv) {
         stopDiscovery()
-        activeTv = tv
         scope.launch(Dispatchers.IO) {
             _state.value = ConnectionState.CONNECTING
             _statusMessage.value = "Connecting to ${tv.name}..."
@@ -209,8 +301,8 @@ class WifiRemoteEngine(
         return try {
             val factory = certManager.createSslSocketFactory()
             val socket = (factory.createSocket() as SSLSocket).apply {
-                soTimeout = 15000
-                connect(InetSocketAddress(tv.host, tv.port), 4000)
+                soTimeout = 5000
+                connect(InetSocketAddress(tv.host, tv.port), 3000)
                 startHandshake()
                 soTimeout = 0
             }
@@ -218,7 +310,6 @@ class WifiRemoteEngine(
             remoteOutput = socket.outputStream
             val input = socket.inputStream
 
-            var configured = false
             remoteReadJob = scope.launch(Dispatchers.IO) {
                 try {
                     while (!socket.isClosed) {
@@ -226,22 +317,17 @@ class WifiRemoteEngine(
                         val fields = ProtoReader.parse(frame)
                         for (field in fields) {
                             when (field.fieldNumber) {
-                                1 -> { // remote_configure from TV
-                                    sendRemoteFrame(buildRemoteConfigure())
-                                    configured = true
-                                }
-                                2 -> { // remote_set_active from TV
-                                    sendRemoteFrame(buildRemoteSetActive())
-                                }
-                                8 -> { // remote_ping_request
+                                1 -> sendRemoteFrame(buildRemoteConfigure())
+                                2 -> sendRemoteFrame(buildRemoteSetActive())
+                                8 -> {
                                     val pingVal = field.asMessage()
                                         .firstOrNull { it.fieldNumber == 1 }?.asInt() ?: 0
                                     sendRemoteFrame(buildRemotePingResponse(pingVal))
                                 }
-                                40 -> { // remote_start
+                                40 -> {
                                     _state.value = ConnectionState.CONNECTED
                                     _connectedTvName.value = tv.name
-                                    _statusMessage.value = "Connected to ${tv.name}"
+                                    _statusMessage.value = "Connected: ${tv.name}"
                                     saveLastPairedTv(tv)
                                 }
                             }
@@ -256,15 +342,10 @@ class WifiRemoteEngine(
                 }
             }
 
-            // Wait briefly to see if handshake completes or TV rejects untrusted cert
-            repeat(25) {
+            repeat(22) {
                 if (_state.value == ConnectionState.CONNECTED) return true
-                if (configured && remoteSocket?.isClosed == false) {
-                    delay(100)
-                } else {
-                    delay(100)
-                }
                 if (remoteSocket?.isClosed == true) return false
+                delay(100)
             }
             _state.value == ConnectionState.CONNECTED
         } catch (_: Exception) {
@@ -285,8 +366,8 @@ class WifiRemoteEngine(
             }
 
             val socket = (factory.createSocket() as SSLSocket).apply {
-                soTimeout = 15000
-                connect(InetSocketAddress(tv.host, tv.port + 1), 5000)
+                soTimeout = 10000
+                connect(InetSocketAddress(tv.host, tv.port + 1), 4000)
                 startHandshake()
                 soTimeout = 0
             }
@@ -298,32 +379,29 @@ class WifiRemoteEngine(
             pairingInput = input
             pairingOutput = output
 
-            // 1. PairingRequest
             ProtoStreamFraming.writeFrame(output, ProtoWriter().apply {
                 writeIntField(1, 2)
                 writeIntField(2, 200)
                 writeMessageField(10) {
                     writeStringField(1, "androidtvremote2")
-                    writeStringField(2, "Candy TV Remote")
+                    writeStringField(2, "Universal TV Remote")
                 }
             }.toByteArray())
-            ProtoStreamFraming.readFrame(input) // PairingRequestAck
+            ProtoStreamFraming.readFrame(input)
 
-            // 2. PairingOption
             ProtoStreamFraming.writeFrame(output, ProtoWriter().apply {
                 writeIntField(1, 2)
                 writeIntField(2, 200)
                 writeMessageField(20) {
                     writeMessageField(1) {
-                        writeIntField(1, 3) // ENCODING_TYPE_HEXADECIMAL
-                        writeIntField(2, 6) // 6 chars
+                        writeIntField(1, 3)
+                        writeIntField(2, 6)
                     }
-                    writeIntField(3, 1) // ROLE_TYPE_INPUT
+                    writeIntField(3, 1)
                 }
             }.toByteArray())
-            ProtoStreamFraming.readFrame(input) // PairingOption
+            ProtoStreamFraming.readFrame(input)
 
-            // 3. PairingConfiguration
             ProtoStreamFraming.writeFrame(output, ProtoWriter().apply {
                 writeIntField(1, 2)
                 writeIntField(2, 200)
@@ -335,14 +413,14 @@ class WifiRemoteEngine(
                     writeIntField(2, 1)
                 }
             }.toByteArray())
-            ProtoStreamFraming.readFrame(input) // PairingConfigurationAck
+            ProtoStreamFraming.readFrame(input)
 
             _state.value = ConnectionState.PAIRING_REQUIRED
-            _statusMessage.value = "Enter the 6-character code shown on your TV"
+            _statusMessage.value = "Enter the 6-character code shown on TV"
         } catch (e: Exception) {
             closePairingSocket()
             _state.value = ConnectionState.ERROR
-            _statusMessage.value = "Pairing failed: ${e.message ?: "Check TV is on same Wi-Fi"}"
+            _statusMessage.value = "Could not connect (${e.message ?: "check Wi-Fi"})"
         }
     }
 
@@ -406,7 +484,7 @@ class WifiRemoteEngine(
 
         val keyCode = mapActionToAndroidKeyCode(action) ?: return false
         scope.launch(Dispatchers.IO) {
-            sendRemoteFrame(buildKeyInject(keyCode, direction = 3)) // 3 = SHORT press
+            sendRemoteFrame(buildKeyInject(keyCode, direction = 3))
         }
         return true
     }
@@ -414,16 +492,50 @@ class WifiRemoteEngine(
     fun sendTextSearch(query: String) {
         if (_state.value != ConnectionState.CONNECTED) return
         scope.launch(Dispatchers.IO) {
-            // Open TV search bar first
-            sendRemoteFrame(buildKeyInject(84, 3)) // KEYCODE_SEARCH
+            sendRemoteFrame(buildKeyInject(84, 3))
             delay(450)
-            for (ch in query) {
-                val code = charToAndroidKeyCode(ch) ?: continue
-                sendRemoteFrame(buildKeyInject(code, 3))
-                delay(35)
+            typeTextInternal(query, pressEnter = true)
+        }
+    }
+
+    fun sendText(text: String, pressEnter: Boolean = false) {
+        if (_state.value != ConnectionState.CONNECTED) return
+        scope.launch(Dispatchers.IO) {
+            typeTextInternal(text, pressEnter)
+        }
+    }
+
+    fun sendBackspace() {
+        if (_state.value != ConnectionState.CONNECTED) return
+        scope.launch(Dispatchers.IO) {
+            sendRemoteFrame(buildKeyInject(67, 3))
+        }
+    }
+
+    fun sendEnter() {
+        if (_state.value != ConnectionState.CONNECTED) return
+        scope.launch(Dispatchers.IO) {
+            sendRemoteFrame(buildKeyInject(66, 3))
+        }
+    }
+
+    private suspend fun typeTextInternal(text: String, pressEnter: Boolean) {
+        for (ch in text) {
+            val mapped = charToKeyEvent(ch) ?: continue
+            if (mapped.second) {
+                sendRemoteFrame(buildKeyInject(59, 1))
+                delay(15)
+                sendRemoteFrame(buildKeyInject(mapped.first, 3))
+                delay(15)
+                sendRemoteFrame(buildKeyInject(59, 2))
+            } else {
+                sendRemoteFrame(buildKeyInject(mapped.first, 3))
             }
-            delay(100)
-            sendRemoteFrame(buildKeyInject(66, 3)) // KEYCODE_ENTER
+            delay(30)
+        }
+        if (pressEnter) {
+            delay(60)
+            sendRemoteFrame(buildKeyInject(66, 3))
         }
     }
 
@@ -518,12 +630,24 @@ class WifiRemoteEngine(
         else -> null
     }
 
-    private fun charToAndroidKeyCode(c: Char): Int? = when (c.lowercaseChar()) {
-        in 'a'..'z' -> 29 + (c.lowercaseChar() - 'a')
-        in '0'..'9' -> 7 + (c - '0')
-        ' ' -> 62
-        '.' -> 56
-        '-' -> 69
+    private fun charToKeyEvent(c: Char): Pair<Int, Boolean>? = when (c) {
+        in 'a'..'z' -> (29 + (c - 'a')) to false
+        in 'A'..'Z' -> (29 + (c - 'A')) to true
+        in '0'..'9' -> (7 + (c - '0')) to false
+        ' ' -> 62 to false
+        '.' -> 56 to false
+        ',' -> 55 to false
+        '-' -> 69 to false
+        '_' -> 69 to true
+        '=' -> 70 to false
+        '+' -> 81 to false
+        '/' -> 76 to false
+        '?' -> 76 to true
+        '@' -> 77 to false
+        ';' -> 74 to false
+        ':' -> 74 to true
+        '!' -> 8 to true
+        '\n' -> 66 to false
         else -> null
     }
 
