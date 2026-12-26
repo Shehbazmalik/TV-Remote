@@ -4,8 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -28,9 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Backspace
-import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Home
@@ -42,17 +40,14 @@ import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -92,213 +87,136 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 @Composable
-fun ModeSwitcherBar(
-    selectedMode: ConnectionMode,
-    onSelectMode: (ConnectionMode) -> Unit,
-    onOpenSettings: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Surface(
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-        ) {
-            Row(
-                modifier = Modifier.padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                ConnectionMode.entries.forEach { mode ->
-                    val selected = mode == selectedMode
-                    val bgColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        label = "mode_bg"
-                    )
-                    val contentColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        label = "mode_fg"
-                    )
-                    val icon = when (mode) {
-                        ConnectionMode.WIFI -> Icons.Rounded.Wifi
-                        ConnectionMode.BLUETOOTH -> Icons.Rounded.Bluetooth
-                        ConnectionMode.IR -> Icons.Rounded.SettingsRemote
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(bgColor)
-                            .clickable { onSelectMode(mode) }
-                            .padding(vertical = 9.dp, horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = mode.label,
-                            tint = contentColor,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = mode.label,
-                            color = contentColor,
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .clickable { onOpenSettings() }
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Palette,
-                    contentDescription = "Theme & Settings",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun ConnectionStatusPill(
+fun MinimalHeaderBar(
     mode: ConnectionMode,
     state: ConnectionState,
     isScanning: Boolean,
-    statusText: String,
-    onClick: () -> Unit
+    titleText: String,
+    onOpenConnection: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val dotColor = when {
-        mode == ConnectionMode.IR -> Color(0xFF4ADE80)
-        state == ConnectionState.CONNECTED -> Color(0xFF4ADE80)
+        mode == ConnectionMode.IR -> Color(0xFF30D158)
+        state == ConnectionState.CONNECTED -> Color(0xFF30D158)
         state == ConnectionState.CONNECTING || state == ConnectionState.DISCOVERING || isScanning ->
             MaterialTheme.colorScheme.primary
-        state == ConnectionState.PAIRING_REQUIRED -> Color(0xFFFBBF24)
+        state == ConnectionState.PAIRING_REQUIRED -> Color(0xFFFFD60A)
         state == ConnectionState.ERROR -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onOpenConnection() },
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 if (isScanning && mode == ConnectionMode.WIFI) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(13.dp),
-                        strokeWidth = 2.dp
+                        modifier = Modifier.size(11.dp),
+                        strokeWidth = 1.8.dp
                     )
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(9.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(dotColor)
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = titleText,
                     color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = mode.label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (mode == ConnectionMode.IR) "TV Brand" else "Connect",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold
-            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Surface(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .clickable { onOpenSettings() },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = "Appearance",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
-fun LayoutTabBar(
-    selectedTab: RemoteLayoutTab,
-    onSelectTab: (RemoteLayoutTab) -> Unit
+fun SegmentedModeControl(
+    selectedMode: ConnectionMode,
+    onSelectMode: (ConnectionMode) -> Unit
 ) {
-    Row(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface
     ) {
-        RemoteLayoutTab.entries.forEach { tab ->
-            val selected = tab == selectedTab
-            val icon = when (tab) {
-                RemoteLayoutTab.DPAD -> Icons.Rounded.Tv
-                RemoteLayoutTab.TOUCHPAD -> Icons.Rounded.TouchApp
-                RemoteLayoutTab.NUMPAD -> Icons.Rounded.Dialpad
-            }
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onSelectTab(tab) },
-                shape = RoundedCornerShape(14.dp),
-                color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surface,
-                border = BorderStroke(
-                    1.dp,
-                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+        Row(
+            modifier = Modifier.padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            ConnectionMode.entries.forEach { mode ->
+                val selected = mode == selectedMode
+                val bg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+                    label = "seg_bg"
                 )
-            ) {
-                Row(
-                    modifier = Modifier.padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                val fg by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    label = "seg_fg"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(bg)
+                        .clickable { onSelectMode(mode) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = tab.label,
-                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = tab.label,
+                        text = mode.label,
+                        color = fg,
                         fontSize = 12.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        letterSpacing = 0.2.sp
                     )
                 }
             }
@@ -307,15 +225,58 @@ fun LayoutTabBar(
 }
 
 @Composable
-fun ModernKeyButton(
+fun MinimalPadTabs(
+    selectedTab: RemoteLayoutTab,
+    onSelectTab: (RemoteLayoutTab) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Row(modifier = Modifier.padding(3.dp)) {
+                RemoteLayoutTab.entries.forEach { tab ->
+                    val selected = tab == selectedTab
+                    val bg by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
+                        label = "tab_bg"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(bg)
+                            .clickable { onSelectTab(tab) }
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tab.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MatteButton(
     icon: ImageVector? = null,
     label: String? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    shape: RoundedCornerShape = RoundedCornerShape(18.dp),
-    height: Dp = 52.dp
+    shape: RoundedCornerShape = RoundedCornerShape(16.dp),
+    height: Dp = 50.dp
 ) {
     Surface(
         modifier = modifier
@@ -323,26 +284,30 @@ fun ModernKeyButton(
             .clip(shape)
             .clickable { onClick() },
         shape = shape,
-        color = containerColor,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+        color = containerColor
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (icon != null && label != null) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(19.dp))
-                    Text(label, fontSize = 10.sp, color = contentColor, fontWeight = FontWeight.Medium, maxLines = 1)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                ) {
+                    Icon(icon, contentDescription = label, tint = contentColor, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(label, fontSize = 12.sp, color = contentColor, fontWeight = FontWeight.Medium, maxLines = 1)
                 }
             } else if (icon != null) {
-                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(21.dp))
+                Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(20.dp))
             } else if (label != null) {
-                Text(label, fontSize = 15.sp, color = contentColor, fontWeight = FontWeight.SemiBold)
+                Text(label, fontSize = 15.sp, color = contentColor, fontWeight = FontWeight.Medium)
             }
         }
     }
 }
 
 @Composable
-fun TopUtilityRow(
+fun TopUtilityStrip(
     isVoiceListening: Boolean,
     onAction: (RemoteAction) -> Unit,
     onVoiceSearch: () -> Unit,
@@ -350,232 +315,161 @@ fun TopUtilityRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ModernKeyButton(
+        MatteButton(
             icon = Icons.Rounded.PowerSettingsNew,
             onClick = { onAction(RemoteAction.POWER) },
             modifier = Modifier.weight(1f),
-            containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
-            contentColor = MaterialTheme.colorScheme.error
+            containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+            contentColor = MaterialTheme.colorScheme.error,
+            shape = RoundedCornerShape(50)
         )
-        ModernKeyButton(
+        MatteButton(
             icon = Icons.Rounded.Mic,
             label = if (isVoiceListening) "Listening" else "Voice",
             onClick = onVoiceSearch,
-            modifier = Modifier.weight(1.35f),
+            modifier = Modifier.weight(1.7f),
             containerColor = if (isVoiceListening) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.primaryContainer,
+            else MaterialTheme.colorScheme.surfaceVariant,
             contentColor = if (isVoiceListening) MaterialTheme.colorScheme.onPrimary
-            else MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurface,
+            shape = RoundedCornerShape(50)
         )
-        ModernKeyButton(
+        MatteButton(
             icon = Icons.Rounded.Keyboard,
-            label = "Type",
             onClick = onOpenKeyboard,
-            modifier = Modifier.weight(1.1f)
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(50)
         )
-        ModernKeyButton(
+        MatteButton(
             icon = Icons.Rounded.Input,
-            label = "Input",
             onClick = { onAction(RemoteAction.INPUT) },
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(50)
         )
-        ModernKeyButton(
+        MatteButton(
             icon = Icons.Rounded.VolumeOff,
             onClick = { onAction(RemoteAction.MUTE) },
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(50)
         )
     }
 }
 
 @Composable
-fun QuickAppsStrip(onAction: (RemoteAction) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        QuickAppIconTile(
-            label = "YouTube",
-            badgeBg = Color(0xFFFF0000),
-            badgeContent = {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "YouTube",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
-                )
-            },
-            onClick = { onAction(RemoteAction.YOUTUBE) },
-            modifier = Modifier.weight(1f)
-        )
-        QuickAppIconTile(
-            label = "Netflix",
-            badgeBg = Color(0xFFE50914),
-            badgeContent = {
-                Text("N", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-            },
-            onClick = { onAction(RemoteAction.NETFLIX) },
-            modifier = Modifier.weight(1f)
-        )
-        QuickAppIconTile(
-            label = "Prime",
-            badgeBg = Color(0xFF00A8E1),
-            badgeContent = {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Prime Video",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
-                )
-            },
-            onClick = { onAction(RemoteAction.PRIME_VIDEO) },
-            modifier = Modifier.weight(1f)
-        )
-        QuickAppIconTile(
-            label = "Settings",
-            badgeBg = MaterialTheme.colorScheme.surfaceVariant,
-            badgeContent = {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "TV Settings",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(15.dp)
-                )
-            },
-            onClick = { onAction(RemoteAction.SETTINGS) },
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-fun QuickAppIconTile(
-    label: String,
-    badgeBg: Color,
-    badgeContent: @Composable () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(badgeBg),
-                contentAlignment = Alignment.Center
-            ) {
-                badgeContent()
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = label,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-fun MinimalDpadSection(
-    dpadSize: Dp = 216.dp,
+fun PrecisionClickpad(
+    padSize: Dp = 224.dp,
     onAction: (RemoteAction) -> Unit
 ) {
+    val subtleRing = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            modifier = Modifier.size(dpadSize),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        Box(
+            modifier = Modifier
+                .size(padSize)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, subtleRing, CircleShape)
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            // Up
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 6.dp)
+                    .size(66.dp)
+                    .clip(CircleShape)
+                    .clickable { onAction(RemoteAction.DPAD_UP) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = "Up",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            // Down
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp)
+                    .size(66.dp)
+                    .clip(CircleShape)
+                    .clickable { onAction(RemoteAction.DPAD_DOWN) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Down",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            // Left
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 6.dp)
+                    .size(66.dp)
+                    .clip(CircleShape)
+                    .clickable { onAction(RemoteAction.DPAD_LEFT) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.KeyboardArrowLeft,
+                    contentDescription = "Left",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            // Right
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 6.dp)
+                    .size(66.dp)
+                    .clip(CircleShape)
+                    .clickable { onAction(RemoteAction.DPAD_RIGHT) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.KeyboardArrowRight,
+                    contentDescription = "Right",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            // Apple-style center touch/select disc
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(82.dp)
+                    .clip(CircleShape)
+                    .clickable { onAction(RemoteAction.DPAD_CENTER) },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 6.dp)
-                        .size(62.dp)
-                        .clip(CircleShape)
-                        .clickable { onAction(RemoteAction.DPAD_UP) },
+                        .fillMaxSize()
+                        .border(1.dp, subtleRing, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.KeyboardArrowUp, "Up", modifier = Modifier.size(30.dp))
-                }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 6.dp)
-                        .size(62.dp)
-                        .clip(CircleShape)
-                        .clickable { onAction(RemoteAction.DPAD_DOWN) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, "Down", modifier = Modifier.size(30.dp))
-                }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 6.dp)
-                        .size(62.dp)
-                        .clip(CircleShape)
-                        .clickable { onAction(RemoteAction.DPAD_LEFT) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.KeyboardArrowLeft, "Left", modifier = Modifier.size(30.dp))
-                }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 6.dp)
-                        .size(62.dp)
-                        .clip(CircleShape)
-                        .clickable { onAction(RemoteAction.DPAD_RIGHT) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.KeyboardArrowRight, "Right", modifier = Modifier.size(30.dp))
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(76.dp)
-                        .clip(CircleShape)
-                        .clickable { onAction(RemoteAction.DPAD_CENTER) },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    shadowElevation = 4.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "OK",
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
                 }
             }
         }
@@ -583,23 +477,25 @@ fun MinimalDpadSection(
 }
 
 @Composable
-fun GestureTouchpadSection(
-    padHeight: Dp = 216.dp,
+fun MinimalTouchpad(
+    padHeight: Dp = 224.dp,
     onAction: (RemoteAction) -> Unit
 ) {
-    var gestureHint by remember { mutableStateOf("Swipe to navigate • Tap to OK") }
+    var hint by remember { mutableStateOf("Swipe • Tap to select") }
     var dragAccumX by remember { mutableStateOf(0f) }
     var dragAccumY by remember { mutableStateOf(0f) }
 
-    Surface(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(padHeight)
             .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(28.dp))
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
-                        gestureHint = "OK"
+                        hint = "Select"
                         onAction(RemoteAction.DPAD_CENTER)
                     }
                 )
@@ -611,7 +507,7 @@ fun GestureTouchpadSection(
                         dragAccumX = 0f
                         dragAccumY = 0f
                     },
-                    onDragEnd = { gestureHint = "Swipe to navigate • Tap to OK" },
+                    onDragEnd = { hint = "Swipe • Tap to select" },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         dragAccumX += dragAmount.x
@@ -619,54 +515,48 @@ fun GestureTouchpadSection(
                         if (abs(dragAccumX) > abs(dragAccumY)) {
                             if (dragAccumX > step) {
                                 dragAccumX = 0f
-                                gestureHint = "Right"
+                                hint = "›"
                                 onAction(RemoteAction.DPAD_RIGHT)
                             } else if (dragAccumX < -step) {
                                 dragAccumX = 0f
-                                gestureHint = "Left"
+                                hint = "‹"
                                 onAction(RemoteAction.DPAD_LEFT)
                             }
                         } else {
                             if (dragAccumY > step) {
                                 dragAccumY = 0f
-                                gestureHint = "Down"
+                                hint = "⌄"
                                 onAction(RemoteAction.DPAD_DOWN)
                             } else if (dragAccumY < -step) {
                                 dragAccumY = 0f
-                                gestureHint = "Up"
+                                hint = "⌃"
                                 onAction(RemoteAction.DPAD_UP)
                             }
                         }
                     }
                 )
             },
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
                 imageVector = Icons.Rounded.TouchApp,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                modifier = Modifier.size(34.dp)
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                modifier = Modifier.size(26.dp)
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = gestureHint,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium
+                text = hint,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
 }
 
 @Composable
-fun NumpadAndAppsSection(onAction: (RemoteAction) -> Unit) {
+fun MinimalNumpad(onAction: (RemoteAction) -> Unit) {
     val rows = listOf(
         listOf("1" to RemoteAction.NUM_1, "2" to RemoteAction.NUM_2, "3" to RemoteAction.NUM_3),
         listOf("4" to RemoteAction.NUM_4, "5" to RemoteAction.NUM_5, "6" to RemoteAction.NUM_6),
@@ -679,11 +569,12 @@ fun NumpadAndAppsSection(onAction: (RemoteAction) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 row.forEach { (digit, action) ->
-                    ModernKeyButton(
+                    MatteButton(
                         label = digit,
                         onClick = { onAction(action) },
                         modifier = Modifier.weight(1f),
-                        height = 46.dp
+                        height = 48.dp,
+                        shape = RoundedCornerShape(14.dp)
                     )
                 }
             }
@@ -692,71 +583,75 @@ fun NumpadAndAppsSection(onAction: (RemoteAction) -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ModernKeyButton(
+            MatteButton(
                 icon = Icons.Rounded.Menu,
                 onClick = { onAction(RemoteAction.MENU) },
                 modifier = Modifier.weight(1f),
-                height = 46.dp
+                height = 48.dp,
+                shape = RoundedCornerShape(14.dp)
             )
-            ModernKeyButton(
+            MatteButton(
                 label = "0",
                 onClick = { onAction(RemoteAction.NUM_0) },
                 modifier = Modifier.weight(1f),
-                height = 46.dp
+                height = 48.dp,
+                shape = RoundedCornerShape(14.dp)
             )
-            ModernKeyButton(
+            MatteButton(
                 icon = Icons.Rounded.Settings,
                 onClick = { onAction(RemoteAction.SETTINGS) },
                 modifier = Modifier.weight(1f),
-                height = 46.dp
+                height = 48.dp,
+                shape = RoundedCornerShape(14.dp)
             )
         }
     }
 }
 
 @Composable
-fun NavigationAndRockersSection(
+fun ActionAndRockersSection(
     onAction: (RemoteAction) -> Unit,
     onAssistant: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            ModernKeyButton(
+            MatteButton(
                 icon = Icons.Rounded.ArrowBack,
-                label = "Back",
                 onClick = { onAction(RemoteAction.BACK) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                height = 48.dp
             )
-            ModernKeyButton(
+            MatteButton(
                 icon = Icons.Rounded.Home,
-                label = "Home",
                 onClick = { onAction(RemoteAction.HOME) },
                 modifier = Modifier.weight(1f),
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                height = 48.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
             )
-            ModernKeyButton(
+            MatteButton(
                 icon = Icons.Rounded.Menu,
-                label = "Menu",
                 onClick = { onAction(RemoteAction.MENU) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                height = 48.dp
             )
-            ModernKeyButton(
+            MatteButton(
                 icon = Icons.Rounded.Mic,
-                label = "TV Assist",
+                label = "Assist",
                 onClick = onAssistant,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1.25f),
+                height = 48.dp
             )
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            VerticalRockerPill(
+            SleekRockerPill(
                 title = "VOL",
                 onUp = { onAction(RemoteAction.VOL_UP) },
                 onDown = { onAction(RemoteAction.VOL_DOWN) },
@@ -764,37 +659,39 @@ fun NavigationAndRockersSection(
             )
 
             Column(
-                modifier = Modifier.weight(1.3f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.weight(1.35f),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                ModernKeyButton(
+                MatteButton(
                     icon = Icons.Rounded.PlayArrow,
-                    label = "Play / Pause",
                     onClick = { onAction(RemoteAction.PLAY_PAUSE) },
                     modifier = Modifier.fillMaxWidth(),
                     height = 54.dp,
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(18.dp)
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    ModernKeyButton(
+                    MatteButton(
                         icon = Icons.Rounded.FastRewind,
                         onClick = { onAction(RemoteAction.REWIND) },
                         modifier = Modifier.weight(1f),
-                        height = 50.dp
+                        height = 48.dp,
+                        shape = RoundedCornerShape(16.dp)
                     )
-                    ModernKeyButton(
+                    MatteButton(
                         icon = Icons.Rounded.FastForward,
                         onClick = { onAction(RemoteAction.FAST_FORWARD) },
                         modifier = Modifier.weight(1f),
-                        height = 50.dp
+                        height = 48.dp,
+                        shape = RoundedCornerShape(16.dp)
                     )
                 }
             }
 
-            VerticalRockerPill(
+            SleekRockerPill(
                 title = "CH",
                 onUp = { onAction(RemoteAction.CH_UP) },
                 onDown = { onAction(RemoteAction.CH_DOWN) },
@@ -805,7 +702,7 @@ fun NavigationAndRockersSection(
 }
 
 @Composable
-fun VerticalRockerPill(
+fun SleekRockerPill(
     title: String,
     onUp: () -> Unit,
     onDown: () -> Unit,
@@ -813,9 +710,8 @@ fun VerticalRockerPill(
 ) {
     Surface(
         modifier = modifier.height(112.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -829,12 +725,18 @@ fun VerticalRockerPill(
                     .clickable { onUp() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "$title Up")
+                Icon(
+                    Icons.Rounded.Add,
+                    contentDescription = "$title Up",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
+                )
             }
             Text(
                 text = title,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Box(
@@ -844,9 +746,112 @@ fun VerticalRockerPill(
                     .clickable { onDown() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Remove, contentDescription = "$title Down")
+                Icon(
+                    Icons.Rounded.Remove,
+                    contentDescription = "$title Down",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
+    }
+}
+
+@Composable
+fun MinimalAppDock(onAction: (RemoteAction) -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DockIconItem(
+                label = "YouTube",
+                accent = Color(0xFFFF3B30),
+                glyph = {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "YouTube",
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = { onAction(RemoteAction.YOUTUBE) }
+            )
+            DockIconItem(
+                label = "Netflix",
+                accent = Color(0xFFE50914),
+                glyph = {
+                    Text("N", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                },
+                onClick = { onAction(RemoteAction.NETFLIX) }
+            )
+            DockIconItem(
+                label = "Prime",
+                accent = Color(0xFF0A84FF),
+                glyph = {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "Prime",
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = { onAction(RemoteAction.PRIME_VIDEO) }
+            )
+            DockIconItem(
+                label = "Settings",
+                accent = MaterialTheme.colorScheme.surfaceVariant,
+                glyph = {
+                    Icon(
+                        Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                onClick = { onAction(RemoteAction.SETTINGS) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockIconItem(
+    label: String,
+    accent: Color,
+    glyph: @Composable () -> Unit,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent),
+            contentAlignment = Alignment.Center
+        ) {
+            glyph()
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -883,13 +888,9 @@ fun PhoneKeyboardInputSheetContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "TV Keyboard",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
+            Text("Keyboard", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Live", style = MaterialTheme.typography.labelMedium)
+                Text("Live", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.width(6.dp))
                 Switch(checked = liveTyping, onCheckedChange = { liveTyping = it })
             }
@@ -897,19 +898,9 @@ fun PhoneKeyboardInputSheetContent(
 
         if (!isReady) {
             Text(
-                text = "Connect to your TV via Wi-Fi or Bluetooth to type with your phone keyboard.",
+                text = "Connect via Wi-Fi or Bluetooth to type with your phone keyboard.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
-            )
-        } else {
-            Text(
-                text = if (liveTyping) {
-                    "Your phone keyboard types directly onto the TV as you type."
-                } else {
-                    "Type or paste text, then tap Send to enter it on the TV."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -921,12 +912,10 @@ fun PhoneKeyboardInputSheetContent(
             OutlinedTextField(
                 value = text,
                 onValueChange = { updated ->
-                    if (liveTyping && isReady) {
-                        onLiveDelta(text, updated)
-                    }
+                    if (liveTyping && isReady) onLiveDelta(text, updated)
                     text = updated
                 },
-                label = { Text("Type with phone keyboard...") },
+                label = { Text("Type on TV...") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(
@@ -962,15 +951,12 @@ fun PhoneKeyboardInputSheetContent(
                 },
                 enabled = isReady
             ) {
-                Icon(Icons.Rounded.Send, contentDescription = "Send / Enter")
+                Icon(Icons.Rounded.Send, contentDescription = "Send")
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
-        ) {
-            TextButton(onClick = onClose) { Text("Close") }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onClose) { Text("Done") }
         }
     }
 }
@@ -985,14 +971,13 @@ fun PairingPinDialog(
     Dialog(onDismissRequest = onCancel) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            color = MaterialTheme.colorScheme.surface
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Text("Pair with TV", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Column(modifier = Modifier.padding(22.dp)) {
+                Text("Pair TV", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Enter the 6-character code displayed on your TV screen.",
+                    text = "Enter the 6-character code shown on your TV.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1000,21 +985,15 @@ fun PairingPinDialog(
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { if (it.length <= 6) pin = it.uppercase() },
-                    label = { Text("6-character PIN (e.g. A1B2C3)") },
+                    label = { Text("6-character code") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onCancel) { Text("Cancel") }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = { onSubmit(pin) },
-                        enabled = pin.trim().length == 6
-                    ) {
+                    Button(onClick = { onSubmit(pin) }, enabled = pin.trim().length == 6) {
                         Text("Pair")
                     }
                 }
@@ -1025,15 +1004,10 @@ fun PairingPinDialog(
 
 @Composable
 fun FloatingFeedbackBanner(message: String?) {
-    AnimatedVisibility(
-        visible = message != null,
-        enter = fadeIn(),
-        exit = fadeOut()
-    ) {
+    AnimatedVisibility(visible = message != null, enter = fadeIn(), exit = fadeOut()) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -1043,13 +1017,13 @@ fun FloatingFeedbackBanner(message: String?) {
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = message.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Medium
                 )
             }
