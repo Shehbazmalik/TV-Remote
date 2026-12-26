@@ -30,6 +30,7 @@ class BluetoothRemoteEngine(
 ) {
     private val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val btAdapter: BluetoothAdapter? = btManager?.adapter
+    private val prefs = context.getSharedPreferences("bt_tv_prefs", Context.MODE_PRIVATE)
 
     private var hidDevice: BluetoothHidDevice? = null
     private var connectedHost: BluetoothDevice? = null
@@ -38,14 +39,51 @@ class BluetoothRemoteEngine(
     private val _state = MutableStateFlow(ConnectionState.DISCONNECTED)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
-    private val _statusMessage = MutableStateFlow("Bluetooth ready")
+    private val _statusMessage = MutableStateFlow("No Bluetooth TV saved")
     val statusMessage: StateFlow<String> = _statusMessage.asStateFlow()
 
     private val _pairedDevices = MutableStateFlow<List<PairedBtDevice>>(emptyList())
     val pairedDevices: StateFlow<List<PairedBtDevice>> = _pairedDevices.asStateFlow()
 
+    private val _savedDevice = MutableStateFlow<PairedBtDevice?>(loadSavedDevice())
+    val savedDevice: StateFlow<PairedBtDevice?> = _savedDevice.asStateFlow()
+
     val isHidSupported: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && btAdapter != null
+
+    init {
+        _savedDevice.value?.let { dev ->
+            _statusMessage.value = "Saved: ${dev.name}"
+        }
+    }
+
+    private fun loadSavedDevice(): PairedBtDevice? {
+        val addr = prefs.getString("bt_addr", null) ?: return null
+        val name = prefs.getString("bt_name", "Bluetooth TV") ?: "Bluetooth TV"
+        return PairedBtDevice(name = name, address = addr)
+    }
+
+    private fun saveDevicePermanently(name: String, address: String) {
+        prefs.edit()
+            .putString("bt_addr", address)
+            .putString("bt_name", name)
+            .apply()
+        _savedDevice.value = PairedBtDevice(name, address)
+    }
+
+    fun forgetSavedDevice() {
+        prefs.edit().clear().apply()
+        _savedDevice.value = null
+        disconnect()
+        _statusMessage.value = "Bluetooth TV deleted"
+    }
+
+    fun reconnectIfSaved() {
+        val saved = _savedDevice.value ?: return
+        if (_state.value == ConnectionState.CONNECTED || _state.value == ConnectionState.CONNECTING) return
+        if (!isHidSupported || !hasPermissions() || btAdapter?.isEnabled != true) return
+        connectToDevice(saved.address)
+    }
 
     fun hasPermissions(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -70,15 +108,15 @@ class BluetoothRemoteEngine(
     fun initializeProfile(onReady: (() -> Unit)? = null) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
             _state.value = ConnectionState.ERROR
-            _statusMessage.value = "Bluetooth HID requires Android 9.0 or newer"
+            _statusMessage.value = "Bluetooth HID requires Android 9.0+"
             return
         }
         if (!hasPermissions()) {
-            _statusMessage.value = "Grant Bluetooth permission to connect"
+            _statusMessage.value = "Grant Bluetooth permission"
             return
         }
         if (btAdapter == null || !btAdapter.isEnabled) {
-            _statusMessage.value = "Please turn on Bluetooth"
+            _statusMessage.value = "Turn on Bluetooth"
             return
         }
 
@@ -122,11 +160,14 @@ class BluetoothRemoteEngine(
             override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
                 isAppRegistered = registered
                 if (registered) {
-                    _statusMessage.value = "Select your TV to connect"
                     if (pluggedDevice != null) {
+                        val name = pluggedDevice.name ?: pluggedDevice.address
                         connectedHost = pluggedDevice
                         _state.value = ConnectionState.CONNECTED
-                        _statusMessage.value = "Connected: ${pluggedDevice.name ?: pluggedDevice.address}"
+                        _statusMessage.value = name
+                        saveDevicePermanently(name, pluggedDevice.address)
+                    } else if (_savedDevice.value == null) {
+                        _statusMessage.value = "Select your TV"
                     }
                     onReady?.invoke()
                 }
@@ -135,20 +176,24 @@ class BluetoothRemoteEngine(
             override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
                 when (state) {
                     BluetoothProfile.STATE_CONNECTED -> {
+                        val name = device?.name ?: device?.address ?: "Bluetooth TV"
                         connectedHost = device
                         _state.value = ConnectionState.CONNECTED
-                        _statusMessage.value = "Connected: ${device?.name ?: "TV"}"
+                        _statusMessage.value = name
+                        if (device != null) {
+                            saveDevicePermanently(name, device.address)
+                        }
                     }
                     BluetoothProfile.STATE_CONNECTING -> {
                         _state.value = ConnectionState.CONNECTING
-                        _statusMessage.value = "Connecting to ${device?.name ?: "TV"}..."
+                        _statusMessage.value = "Connecting ${device?.name ?: "TV"}..."
                     }
                     BluetoothProfile.STATE_DISCONNECTED -> {
                         if (connectedHost?.address == device?.address) {
                             connectedHost = null
                         }
                         _state.value = ConnectionState.DISCONNECTED
-                        _statusMessage.value = "Disconnected"
+                        _statusMessage.value = _savedDevice.value?.let { "Saved: ${it.name}" } ?: "Disconnected"
                     }
                 }
             }
@@ -162,11 +207,17 @@ class BluetoothRemoteEngine(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         if (!hasPermissions() || btAdapter == null) return
         val target = btAdapter.bondedDevices?.firstOrNull { it.address == address } ?: return
+        val targetName = target.name ?: target.address
+        // Enforce one TV at a time: save & switch cleanly
+        saveDevicePermanently(targetName, target.address)
 
         initializeProfile {
             val hid = hidDevice ?: return@initializeProfile
+            if (connectedHost != null && connectedHost?.address != target.address) {
+                connectedHost?.let { hid.disconnect(it) }
+            }
             _state.value = ConnectionState.CONNECTING
-            _statusMessage.value = "Connecting to ${target.name ?: target.address}..."
+            _statusMessage.value = "Connecting $targetName..."
             hid.connect(target)
         }
     }
@@ -174,11 +225,14 @@ class BluetoothRemoteEngine(
     @SuppressLint("MissingPermission")
     fun disconnect() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-        val host = connectedHost ?: return
+        val host = connectedHost ?: run {
+            _state.value = ConnectionState.DISCONNECTED
+            return
+        }
         hidDevice?.disconnect(host)
         connectedHost = null
         _state.value = ConnectionState.DISCONNECTED
-        _statusMessage.value = "Disconnected"
+        _statusMessage.value = _savedDevice.value?.let { "Saved: ${it.name}" } ?: "Disconnected"
     }
 
     fun sendAction(action: RemoteAction): Boolean {
