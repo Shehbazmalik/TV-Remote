@@ -31,12 +31,19 @@ import java.net.Socket
 import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
 
 class WifiRemoteEngine(
     private val context: Context,
     private val scope: CoroutineScope
 ) {
+    private enum class ConnectAttemptResult {
+        CONNECTED,
+        NEEDS_PAIRING,
+        UNREACHABLE
+    }
+
     private val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val wifiManager =
         context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -48,7 +55,10 @@ class WifiRemoteEngine(
     private val resolveQueue = ConcurrentLinkedQueue<NsdServiceInfo>()
     private val isResolving = AtomicBoolean(false)
     private val listMutex = Mutex()
+    private val connectMutex = Mutex()
     private var scanJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var autoReconnectEnabled = false
 
     private var pairingSocket: SSLSocket? = null
     private var pairingInput: InputStream? = null
@@ -67,28 +77,69 @@ class WifiRemoteEngine(
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
-    private val _statusMessage = MutableStateFlow("Tap Connect to find your TV")
+    private val _statusMessage = MutableStateFlow("No TV saved")
     val statusMessage: StateFlow<String> = _statusMessage.asStateFlow()
 
     private val _discoveredTvs = MutableStateFlow<List<DiscoveredTv>>(emptyList())
     val discoveredTvs: StateFlow<List<DiscoveredTv>> = _discoveredTvs.asStateFlow()
 
-    private val _connectedTvName = MutableStateFlow<String?>(null)
-    val connectedTvName: StateFlow<String?> = _connectedTvName.asStateFlow()
+    private val _savedTv = MutableStateFlow<DiscoveredTv?>(loadSavedTv())
+    val savedTv: StateFlow<DiscoveredTv?> = _savedTv.asStateFlow()
 
-    fun getLastPairedTv(): DiscoveredTv? {
+    init {
+        _savedTv.value?.let { tv ->
+            _statusMessage.value = "Saved: ${tv.name}"
+        }
+    }
+
+    private fun loadSavedTv(): DiscoveredTv? {
         val host = prefs.getString("last_host", null) ?: return null
         val name = prefs.getString("last_name", "Android TV") ?: "Android TV"
         val port = prefs.getInt("last_port", 6466)
         return DiscoveredTv(name = name, host = host, port = port)
     }
 
-    private fun saveLastPairedTv(tv: DiscoveredTv) {
+    private fun saveTvPermanently(tv: DiscoveredTv) {
         prefs.edit()
             .putString("last_host", tv.host)
             .putString("last_name", tv.name)
             .putInt("last_port", tv.port)
             .apply()
+        _savedTv.value = tv
+    }
+
+    fun forgetSavedTv() {
+        autoReconnectEnabled = false
+        reconnectJob?.cancel()
+        reconnectJob = null
+        prefs.edit().clear().apply()
+        _savedTv.value = null
+        disconnect(keepSavedIntent = false)
+        _statusMessage.value = "TV deleted • Tap to pair a new TV"
+    }
+
+    fun reconnectIfSaved() {
+        val saved = _savedTv.value ?: return
+        if (_state.value == ConnectionState.CONNECTED || _state.value == ConnectionState.PAIRING_REQUIRED) {
+            return
+        }
+        autoReconnectEnabled = true
+        scope.launch(Dispatchers.IO) {
+            connectMutex.withLock {
+                if (_state.value == ConnectionState.CONNECTED) return@withLock
+                _state.value = ConnectionState.CONNECTING
+                _statusMessage.value = "Reconnecting to ${saved.name}..."
+                when (tryConnectRemoteInternal(saved)) {
+                    ConnectAttemptResult.CONNECTED -> Unit
+                    ConnectAttemptResult.NEEDS_PAIRING -> startPairingInternal(saved)
+                    ConnectAttemptResult.UNREACHABLE -> {
+                        _state.value = ConnectionState.DISCONNECTED
+                        _statusMessage.value = "Waiting for ${saved.name}..."
+                        scheduleAutoReconnect()
+                    }
+                }
+            }
+        }
     }
 
     fun startDiscovery() {
@@ -98,7 +149,7 @@ class WifiRemoteEngine(
         if (_state.value != ConnectionState.CONNECTED) {
             _state.value = ConnectionState.DISCOVERING
         }
-        _statusMessage.value = "Scanning Wi-Fi for TVs..."
+        _statusMessage.value = "Scanning Wi-Fi..."
 
         try {
             multicastLock = wifiManager?.createMulticastLock("universal_tv_nsd")?.apply {
@@ -108,11 +159,9 @@ class WifiRemoteEngine(
         } catch (_: Exception) {
         }
 
-        // 1. mDNS / NSD discovery for Android TV Remote v2 + Google Cast
         startNsdForService("_androidtvremote2._tcp.")
         startNsdForService("_googlecast._tcp.")
 
-        // 2. Fast parallel LAN subnet scan on port 6466 (works even when mDNS is blocked)
         scanJob = scope.launch(Dispatchers.IO) {
             val localIp = findLocalWifiIpv4()
             if (localIp != null) {
@@ -145,12 +194,12 @@ class WifiRemoteEngine(
             if (_state.value == ConnectionState.DISCOVERING) {
                 _state.value = ConnectionState.DISCONNECTED
             }
-            _statusMessage.value = if (count > 0) {
-                "Found $count TV(s) on Wi-Fi"
-            } else if (localIp == null) {
-                "Connect phone to Wi-Fi first"
-            } else {
-                "No Android TV found on ${localIp.substringBeforeLast('.')}.x"
+            if (_state.value != ConnectionState.CONNECTED) {
+                _statusMessage.value = when {
+                    count > 0 -> "Found $count TV(s)"
+                    localIp == null -> "Connect phone to Wi-Fi"
+                    else -> "No TV found on ${localIp.substringBeforeLast('.')}.x"
+                }
             }
         }
     }
@@ -286,24 +335,39 @@ class WifiRemoteEngine(
 
     fun connectOrPair(tv: DiscoveredTv) {
         stopDiscovery()
+        reconnectJob?.cancel()
+        autoReconnectEnabled = true
+        // Enforce one TV at a time: replace saved TV and close existing connection
+        saveTvPermanently(tv)
         scope.launch(Dispatchers.IO) {
-            _state.value = ConnectionState.CONNECTING
-            _statusMessage.value = "Connecting to ${tv.name}..."
-            val connected = tryConnectRemoteInternal(tv)
-            if (!connected) {
-                startPairingInternal(tv)
+            connectMutex.withLock {
+                closeRemoteSocket()
+                closePairingSocket()
+                _state.value = ConnectionState.CONNECTING
+                _statusMessage.value = "Connecting to ${tv.name}..."
+                when (tryConnectRemoteInternal(tv)) {
+                    ConnectAttemptResult.CONNECTED -> Unit
+                    ConnectAttemptResult.NEEDS_PAIRING -> startPairingInternal(tv)
+                    ConnectAttemptResult.UNREACHABLE -> {
+                        _state.value = ConnectionState.ERROR
+                        _statusMessage.value = "${tv.name} unreachable • Retrying..."
+                        scheduleAutoReconnect()
+                    }
+                }
             }
         }
     }
 
-    private suspend fun tryConnectRemoteInternal(tv: DiscoveredTv): Boolean {
+    private suspend fun tryConnectRemoteInternal(tv: DiscoveredTv): ConnectAttemptResult {
         closeRemoteSocket()
+        var handshakeCompleted = false
         return try {
             val factory = certManager.createSslSocketFactory()
             val socket = (factory.createSocket() as SSLSocket).apply {
-                soTimeout = 5000
-                connect(InetSocketAddress(tv.host, tv.port), 3000)
+                soTimeout = 4500
+                connect(InetSocketAddress(tv.host, tv.port), 2500)
                 startHandshake()
+                handshakeCompleted = true
                 soTimeout = 0
             }
             remoteSocket = socket
@@ -326,9 +390,8 @@ class WifiRemoteEngine(
                                 }
                                 40 -> {
                                     _state.value = ConnectionState.CONNECTED
-                                    _connectedTvName.value = tv.name
-                                    _statusMessage.value = "Connected: ${tv.name}"
-                                    saveLastPairedTv(tv)
+                                    _statusMessage.value = tv.name
+                                    saveTvPermanently(tv)
                                 }
                             }
                         }
@@ -336,21 +399,60 @@ class WifiRemoteEngine(
                 } catch (_: Exception) {
                     if (_state.value == ConnectionState.CONNECTED) {
                         _state.value = ConnectionState.DISCONNECTED
-                        _connectedTvName.value = null
-                        _statusMessage.value = "TV disconnected"
+                        if (autoReconnectEnabled && _savedTv.value != null) {
+                            _statusMessage.value = "Reconnecting to ${tv.name}..."
+                            scheduleAutoReconnect()
+                        } else {
+                            _statusMessage.value = "Disconnected"
+                        }
                     }
                 }
             }
 
             repeat(22) {
-                if (_state.value == ConnectionState.CONNECTED) return true
-                if (remoteSocket?.isClosed == true) return false
+                if (_state.value == ConnectionState.CONNECTED) return ConnectAttemptResult.CONNECTED
+                if (remoteSocket?.isClosed == true) return ConnectAttemptResult.NEEDS_PAIRING
                 delay(100)
             }
-            _state.value == ConnectionState.CONNECTED
+            if (_state.value == ConnectionState.CONNECTED) {
+                ConnectAttemptResult.CONNECTED
+            } else {
+                closeRemoteSocket()
+                ConnectAttemptResult.NEEDS_PAIRING
+            }
+        } catch (_: SSLException) {
+            closeRemoteSocket()
+            ConnectAttemptResult.NEEDS_PAIRING
         } catch (_: Exception) {
             closeRemoteSocket()
-            false
+            if (handshakeCompleted) ConnectAttemptResult.NEEDS_PAIRING
+            else ConnectAttemptResult.UNREACHABLE
+        }
+    }
+
+    private fun scheduleAutoReconnect() {
+        val target = _savedTv.value ?: return
+        if (!autoReconnectEnabled) return
+        if (reconnectJob?.isActive == true) return
+        reconnectJob = scope.launch(Dispatchers.IO) {
+            var delayMs = 2500L
+            while (autoReconnectEnabled && _savedTv.value?.host == target.host &&
+                _state.value != ConnectionState.CONNECTED &&
+                _state.value != ConnectionState.PAIRING_REQUIRED
+            ) {
+                delay(delayMs)
+                if (!autoReconnectEnabled) break
+                val result = connectMutex.withLock {
+                    if (_state.value == ConnectionState.CONNECTED) ConnectAttemptResult.CONNECTED
+                    else tryConnectRemoteInternal(target)
+                }
+                if (result == ConnectAttemptResult.CONNECTED) break
+                if (result == ConnectAttemptResult.NEEDS_PAIRING) {
+                    startPairingInternal(target)
+                    break
+                }
+                delayMs = (delayMs + 2000L).coerceAtMost(8000L)
+            }
         }
     }
 
@@ -358,7 +460,7 @@ class WifiRemoteEngine(
         closePairingSocket()
         try {
             _state.value = ConnectionState.CONNECTING
-            _statusMessage.value = "Requesting pairing on ${tv.name}..."
+            _statusMessage.value = "Pairing with ${tv.name}..."
             pairingTargetTv = tv
             var capturedCert: X509Certificate? = null
             val factory = certManager.createSslSocketFactory { cert ->
@@ -367,7 +469,7 @@ class WifiRemoteEngine(
 
             val socket = (factory.createSocket() as SSLSocket).apply {
                 soTimeout = 10000
-                connect(InetSocketAddress(tv.host, tv.port + 1), 4000)
+                connect(InetSocketAddress(tv.host, tv.port + 1), 3500)
                 startHandshake()
                 soTimeout = 0
             }
@@ -416,11 +518,11 @@ class WifiRemoteEngine(
             ProtoStreamFraming.readFrame(input)
 
             _state.value = ConnectionState.PAIRING_REQUIRED
-            _statusMessage.value = "Enter the 6-character code shown on TV"
+            _statusMessage.value = "Enter code on TV"
         } catch (e: Exception) {
             closePairingSocket()
             _state.value = ConnectionState.ERROR
-            _statusMessage.value = "Could not connect (${e.message ?: "check Wi-Fi"})"
+            _statusMessage.value = "Pairing failed (${e.message ?: "check Wi-Fi"})"
         }
     }
 
@@ -433,7 +535,7 @@ class WifiRemoteEngine(
         scope.launch(Dispatchers.IO) {
             val secret = certManager.computePairingSecret(cert, pin)
             if (secret == null) {
-                _statusMessage.value = "Invalid PIN — check the 6 characters on TV"
+                _statusMessage.value = "Invalid PIN — check TV screen"
                 return@launch
             }
             try {
@@ -451,12 +553,13 @@ class WifiRemoteEngine(
 
                 closePairingSocket()
                 if (status == 200) {
-                    saveLastPairedTv(tv)
-                    _statusMessage.value = "Paired! Connecting..."
+                    saveTvPermanently(tv)
+                    autoReconnectEnabled = true
+                    _statusMessage.value = "Connecting to ${tv.name}..."
                     tryConnectRemoteInternal(tv)
                 } else {
                     _state.value = ConnectionState.ERROR
-                    _statusMessage.value = "TV rejected PIN (code $status)"
+                    _statusMessage.value = "TV rejected PIN ($status)"
                 }
             } catch (e: Exception) {
                 closePairingSocket()
@@ -469,7 +572,7 @@ class WifiRemoteEngine(
     fun cancelPairing() {
         closePairingSocket()
         _state.value = ConnectionState.DISCONNECTED
-        _statusMessage.value = "Pairing cancelled"
+        _statusMessage.value = _savedTv.value?.let { "Saved: ${it.name}" } ?: "Pairing cancelled"
     }
 
     fun sendAction(action: RemoteAction): Boolean {
@@ -557,7 +660,9 @@ class WifiRemoteEngine(
                 remoteOutput?.let { ProtoStreamFraming.writeFrame(it, payload) }
             } catch (_: Exception) {
                 _state.value = ConnectionState.DISCONNECTED
-                _connectedTvName.value = null
+                if (autoReconnectEnabled && _savedTv.value != null) {
+                    scheduleAutoReconnect()
+                }
             }
         }
     }
@@ -651,13 +756,17 @@ class WifiRemoteEngine(
         else -> null
     }
 
-    fun disconnect() {
+    fun disconnect(keepSavedIntent: Boolean = false) {
+        if (!keepSavedIntent) {
+            autoReconnectEnabled = false
+            reconnectJob?.cancel()
+            reconnectJob = null
+        }
         stopDiscovery()
         closePairingSocket()
         closeRemoteSocket()
         _state.value = ConnectionState.DISCONNECTED
-        _connectedTvName.value = null
-        _statusMessage.value = "Disconnected"
+        _statusMessage.value = _savedTv.value?.let { "Saved: ${it.name}" } ?: "Not connected"
     }
 
     private fun closePairingSocket() {
