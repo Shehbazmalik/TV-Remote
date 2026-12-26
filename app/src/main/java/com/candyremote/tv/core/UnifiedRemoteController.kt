@@ -56,26 +56,44 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
     val isBtSupported: Boolean get() = btEngine.isHidSupported
 
     init {
-        if (_activeMode.value == ConnectionMode.WIFI) {
-            wifiEngine.getLastPairedTv()?.let { lastTv ->
-                wifiEngine.connectOrPair(lastTv)
-            }
+        reconnectActiveModeTv()
+    }
+
+    fun onAppResumed() {
+        reconnectActiveModeTv()
+    }
+
+    private fun reconnectActiveModeTv() {
+        when (_activeMode.value) {
+            ConnectionMode.WIFI -> wifiEngine.reconnectIfSaved()
+            ConnectionMode.BLUETOOTH -> btEngine.initializeProfile { btEngine.reconnectIfSaved() }
+            ConnectionMode.IR -> Unit
         }
     }
 
     fun selectMode(mode: ConnectionMode) {
+        if (_activeMode.value == mode) return
         _activeMode.value = mode
         prefs.edit().putString("mode", mode.name).apply()
+
+        // Enforce one active TV connection at a time
         when (mode) {
             ConnectionMode.WIFI -> {
-                if (wifiEngine.state.value == ConnectionState.DISCONNECTED) {
-                    wifiEngine.getLastPairedTv()?.let { wifiEngine.connectOrPair(it) }
-                        ?: wifiEngine.startDiscovery()
+                btEngine.disconnect()
+                if (wifiEngine.savedTv.value != null) {
+                    wifiEngine.reconnectIfSaved()
+                } else {
+                    wifiEngine.startDiscovery()
                 }
             }
-            ConnectionMode.BLUETOOTH -> btEngine.initializeProfile()
+            ConnectionMode.BLUETOOTH -> {
+                wifiEngine.disconnect(keepSavedIntent = false)
+                btEngine.initializeProfile { btEngine.reconnectIfSaved() }
+            }
             ConnectionMode.IR -> {
-                if (!hasIrBlaster) showBanner("This phone has no IR blaster")
+                wifiEngine.disconnect(keepSavedIntent = false)
+                btEngine.disconnect()
+                if (!hasIrBlaster) showBanner("No IR blaster on this device")
             }
         }
     }
@@ -92,12 +110,26 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
     fun setIrProfile(profile: IrBrandProfile) {
         _irProfile.value = profile
         prefs.edit().putString("ir_profile", profile.name).apply()
-        showBanner("TV Preset: ${profile.displayName}")
+        showBanner("Saved TV: ${profile.displayName}")
     }
 
     fun toggleHaptics(enabled: Boolean) {
         _hapticsEnabled.value = enabled
         prefs.edit().putBoolean("haptics", enabled).apply()
+    }
+
+    fun forgetCurrentSavedTv() {
+        when (_activeMode.value) {
+            ConnectionMode.WIFI -> {
+                wifiEngine.forgetSavedTv()
+                showBanner("Saved Wi-Fi TV deleted")
+            }
+            ConnectionMode.BLUETOOTH -> {
+                btEngine.forgetSavedDevice()
+                showBanner("Saved Bluetooth TV deleted")
+            }
+            ConnectionMode.IR -> Unit
+        }
     }
 
     fun sendAction(action: RemoteAction) {
@@ -106,14 +138,24 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
             ConnectionMode.WIFI -> {
                 val sent = wifiEngine.sendAction(action)
                 if (!sent && wifiEngine.state.value != ConnectionState.CONNECTED) {
-                    showBanner("Connect to your TV over Wi-Fi first")
+                    if (wifiEngine.savedTv.value != null) {
+                        wifiEngine.reconnectIfSaved()
+                        showBanner("Reconnecting to saved TV...")
+                    } else {
+                        showBanner("Tap top bar to connect a TV")
+                    }
                 }
                 sent
             }
             ConnectionMode.BLUETOOTH -> {
                 val sent = btEngine.sendAction(action)
                 if (!sent && btEngine.state.value != ConnectionState.CONNECTED) {
-                    showBanner("Connect to your TV via Bluetooth first")
+                    if (btEngine.savedDevice.value != null) {
+                        btEngine.reconnectIfSaved()
+                        showBanner("Reconnecting Bluetooth TV...")
+                    } else {
+                        showBanner("Tap top bar to connect a TV")
+                    }
                 }
                 sent
             }
@@ -122,14 +164,14 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
                 if (!sent) {
                     showBanner(
                         if (!hasIrBlaster) "No IR blaster found"
-                        else "Button not mapped for ${_irProfile.value.displayName}"
+                        else "Not mapped for ${_irProfile.value.displayName}"
                     )
                 }
                 sent
             }
         }
         if (ok && action == RemoteAction.ASSISTANT) {
-            showBanner("Triggered TV Google Assistant")
+            showBanner("TV Assistant triggered")
         }
     }
 
@@ -146,23 +188,19 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
         when (_activeMode.value) {
             ConnectionMode.WIFI -> wifiEngine.sendText(text, pressEnter)
             ConnectionMode.BLUETOOTH -> btEngine.sendText(text, pressEnter)
-            ConnectionMode.IR -> showBanner("Keyboard typing requires Wi-Fi or Bluetooth mode")
+            ConnectionMode.IR -> showBanner("Keyboard input requires Wi-Fi or Bluetooth")
         }
     }
 
     fun handleLiveKeyboardDelta(oldText: String, newText: String) {
         if (newText == oldText) return
         if (newText.length > oldText.length && newText.startsWith(oldText)) {
-            val added = newText.substring(oldText.length)
-            sendKeyboardText(added, pressEnter = false)
+            sendKeyboardText(newText.substring(oldText.length), pressEnter = false)
         } else if (oldText.length > newText.length && oldText.startsWith(newText)) {
-            val deletedCount = oldText.length - newText.length
-            repeat(deletedCount) { sendBackspace() }
+            repeat(oldText.length - newText.length) { sendBackspace() }
         } else {
             repeat(oldText.length) { sendBackspace() }
-            if (newText.isNotEmpty()) {
-                sendKeyboardText(newText, pressEnter = false)
-            }
+            if (newText.isNotEmpty()) sendKeyboardText(newText, pressEnter = false)
         }
     }
 
@@ -186,21 +224,18 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
         performHaptic()
         if (_activeMode.value == ConnectionMode.IR) {
             val sent = irEngine.sendAction(_irProfile.value, RemoteAction.ASSISTANT)
-            showBanner(
-                if (sent) "Sent TV Voice/Search IR signal"
-                else "Voice typing requires Wi-Fi or Bluetooth mode"
-            )
+            showBanner(if (sent) "Sent TV Voice IR" else "Voice typing needs Wi-Fi or Bluetooth")
             return
         }
 
         if (!isTextInputReady()) {
-            showBanner("Connect to your TV first to use Voice Search")
+            showBanner("Connect to your TV first")
             return
         }
 
         voiceHelper.startListening(
             onResult = { query ->
-                showBanner("Searching TV: \"$query\"")
+                showBanner("Searching: \"$query\"")
                 when (_activeMode.value) {
                     ConnectionMode.WIFI -> wifiEngine.sendTextSearch(query)
                     ConnectionMode.BLUETOOTH -> {
@@ -231,7 +266,7 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
     fun showBanner(message: String) {
         _bannerMessage.value = message
         viewModelScope.launch {
-            delay(2800)
+            delay(2600)
             if (_bannerMessage.value == message) {
                 _bannerMessage.value = null
             }
@@ -250,10 +285,10 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
                 ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator?.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE))
+                vibrator?.vibrate(VibrationEffect.createOneShot(14, VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
                 @Suppress("DEPRECATION")
-                vibrator?.vibrate(18)
+                vibrator?.vibrate(14)
             }
         } catch (_: Exception) {
         }
@@ -266,7 +301,7 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
 
     private fun loadTheme(): AppThemeMode {
         val saved = prefs.getString("theme", null)
-        return AppThemeMode.entries.firstOrNull { it.name == saved } ?: AppThemeMode.AMOLED
+        return AppThemeMode.entries.firstOrNull { it.name == saved } ?: AppThemeMode.DARK
     }
 
     private fun loadIrProfile(): IrBrandProfile {
@@ -276,7 +311,7 @@ class UnifiedRemoteController(application: Application) : AndroidViewModel(appli
 
     override fun onCleared() {
         super.onCleared()
-        wifiEngine.disconnect()
+        wifiEngine.disconnect(keepSavedIntent = false)
         btEngine.release()
         voiceHelper.destroy()
     }
