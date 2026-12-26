@@ -12,52 +12,52 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.candyremote.tv.model.AppThemeMode
 
-private val AmoledColorScheme = darkColorScheme(
-    primary = Color(0xFF5E9EFF),
-    onPrimary = Color(0xFF001C3B),
-    primaryContainer = Color(0xFF132642),
-    onPrimaryContainer = Color(0xFFD6E3FF),
-    secondary = Color(0xFF7FD4C6),
-    background = Color(0xFF000000),
-    surface = Color(0xFF0A0C10),
-    surfaceVariant = Color(0xFF151922),
-    onBackground = Color(0xFFF2F4F8),
-    onSurface = Color(0xFFF2F4F8),
-    onSurfaceVariant = Color(0xFF9AA3B2),
-    outline = Color(0xFF262C3A),
-    error = Color(0xFFFF6B6B)
-)
-
-private val ModernDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF6BA6FF),
-    onPrimary = Color(0xFF042147),
-    primaryContainer = Color(0xFF1D3557),
-    onPrimaryContainer = Color(0xFFDCE8FF),
-    secondary = Color(0xFF81E6D9),
-    background = Color(0xFF11141B),
-    surface = Color(0xFF181C26),
-    surfaceVariant = Color(0xFF232938),
-    onBackground = Color(0xFFEDF1F7),
-    onSurface = Color(0xFFEDF1F7),
-    onSurfaceVariant = Color(0xFFA0AABB),
-    outline = Color(0xFF31394D),
-    error = Color(0xFFFF6B6B)
-)
-
-private val ModernLightColorScheme = lightColorScheme(
-    primary = Color(0xFF2962FF),
+private val ObsidianColorScheme = darkColorScheme(
+    primary = Color(0xFF0A84FF),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE3ECFF),
-    onPrimaryContainer = Color(0xFF0B2B6B),
-    secondary = Color(0xFF00897B),
-    background = Color(0xFFF5F7FB),
+    primaryContainer = Color(0xFF16243B),
+    onPrimaryContainer = Color(0xFFD6E6FF),
+    secondary = Color(0xFF30D158),
+    background = Color(0xFF0A0B0E),
+    surface = Color(0xFF14161B),
+    surfaceVariant = Color(0xFF1D2027),
+    onBackground = Color(0xFFF5F7FA),
+    onSurface = Color(0xFFF5F7FA),
+    onSurfaceVariant = Color(0xFF8A92A1),
+    outline = Color(0xFF282C36),
+    error = Color(0xFFFF453A)
+)
+
+private val PureBlackColorScheme = darkColorScheme(
+    primary = Color(0xFF0A84FF),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF132238),
+    onPrimaryContainer = Color(0xFFD6E6FF),
+    secondary = Color(0xFF30D158),
+    background = Color(0xFF000000),
+    surface = Color(0xFF0E1015),
+    surfaceVariant = Color(0xFF181B22),
+    onBackground = Color(0xFFFFFFFF),
+    onSurface = Color(0xFFF5F7FA),
+    onSurfaceVariant = Color(0xFF88909E),
+    outline = Color(0xFF222630),
+    error = Color(0xFFFF453A)
+)
+
+private val CeramicLightColorScheme = lightColorScheme(
+    primary = Color(0xFF007AFF),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFE5F0FF),
+    onPrimaryContainer = Color(0xFF003270),
+    secondary = Color(0xFF34C759),
+    background = Color(0xFFF3F4F6),
     surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFE9EEF7),
-    onBackground = Color(0xFF11151E),
-    onSurface = Color(0xFF11151E),
-    onSurfaceVariant = Color(0xFF5D667A),
-    outline = Color(0xFFD5DCE8),
-    error = Color(0xFFD93025)
+    surfaceVariant = Color(0xFFE7E9EE),
+    onBackground = Color(0xFF111317),
+    onSurface = Color(0xFF111317),
+    onSurfaceVariant = Color(0xFF6B7280),
+    outline = Color(0xFFDCDFE6),
+    error = Color(0xFFFF3B30)
 )
 
 @Composable
@@ -69,14 +69,14 @@ fun CandyRemoteTheme(
     val systemDark = isSystemInDarkTheme()
 
     val colorScheme = when (themeMode) {
-        AppThemeMode.AMOLED -> AmoledColorScheme
-        AppThemeMode.DARK -> ModernDarkColorScheme
-        AppThemeMode.LIGHT -> ModernLightColorScheme
+        AppThemeMode.DARK -> ObsidianColorScheme
+        AppThemeMode.AMOLED -> PureBlackColorScheme
+        AppThemeMode.LIGHT -> CeramicLightColorScheme
         AppThemeMode.DYNAMIC -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (systemDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             } else {
-                if (systemDark) ModernDarkColorScheme else ModernLightColorScheme
+                if (systemDark) ObsidianColorScheme else CeramicLightColorScheme
             }
         }
     }
