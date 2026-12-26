@@ -3,7 +3,7 @@ package com.candyremote.tv.model
 enum class ConnectionMode(val label: String) {
     WIFI("Wi-Fi"),
     BLUETOOTH("Bluetooth"),
-    IR("IR Blaster")
+    IR("IR")
 }
 
 enum class ConnectionState {
@@ -16,15 +16,15 @@ enum class ConnectionState {
 }
 
 enum class RemoteLayoutTab(val label: String) {
-    DPAD("Remote"),
-    TOUCHPAD("Touchpad"),
-    NUMPAD("123 & Apps")
+    DPAD("Clickpad"),
+    TOUCHPAD("Touch"),
+    NUMPAD("123")
 }
 
 enum class AppThemeMode(val label: String) {
-    AMOLED("AMOLED"),
-    DARK("Dark"),
-    LIGHT("Light"),
+    DARK("Tesla Obsidian"),
+    AMOLED("Pure Black"),
+    LIGHT("Apple Ceramic"),
     DYNAMIC("Material You")
 }
 
